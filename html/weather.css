@@ -147,7 +147,7 @@ body.dark-mode .area-card {
     color: #ecf0f1;
 }
 
-body.dark-mode .area-card:hover {
+body.dark-mode .areas-grid.map-open .area-card:hover {
     background: #1a252f;
 }
 
@@ -165,10 +165,11 @@ body.dark-mode .time-period-section {
     color: #ecf0f1;
 }
 
+body.dark-mode .forecast-section h2,
 body.dark-mode .area-name,
 body.dark-mode .region-name,
 body.dark-mode .day-date {
-    color: #3498db !important;
+    color: #74b9ff !important;
 }
 
 body.dark-mode .area-forecast,
@@ -179,11 +180,19 @@ body.dark-mode .day-summary {
 }
 
 body.dark-mode .forecast-period {
-    color: #3498db !important;
+    color: #8cc6ff !important;
+}
+
+body.dark-mode .forecast-period .last-updated {
+    color: #bdc3c7;
+}
+
+body.dark-mode .day-temp {
+    color: #ff9f91;
 }
 
 body.dark-mode .time-period-header {
-    background: #2980b9;
+    background: #21618c;
 }
 
 .forecast-section h2 {
@@ -194,7 +203,7 @@ body.dark-mode .time-period-header {
 
 .areas-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
     gap: 15px;
 }
 
@@ -203,11 +212,15 @@ body.dark-mode .time-period-header {
     border-radius: 8px;
     padding: 10px;
     border-left: 4px solid #0984e3;
-    cursor: pointer;
     transition: background-color 0.2s ease;
 }
 
-.area-card:hover {
+/* Tapping an area moves the map to it, so areas look tappable only while the map is open */
+.areas-grid.map-open .area-card {
+    cursor: pointer;
+}
+
+.areas-grid.map-open .area-card:hover {
     background: #e9ecef;
 }
 
@@ -286,7 +299,7 @@ body.dark-mode .time-period-header {
 
 .outlook-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
     gap: 15px;
 }
 
@@ -327,6 +340,20 @@ body.dark-mode .time-period-header {
     font-weight: bold;
     color: #0984e3;
     font-size: 1.1rem;
+}
+
+.last-updated {
+    margin-top: 5px;
+    font-size: 0.8rem;
+}
+
+.forecast-period .last-updated {
+    color: #666;
+}
+
+.general-info .last-updated {
+    margin-top: 8px;
+    color: rgba(255, 255, 255, 0.9);
 }
 
 .weather-map {
@@ -372,8 +399,21 @@ body.dark-mode .time-period-header {
         padding: 15px;
     }
     
+    /* Room for the dark mode button beside the title, on one line down to 320px wide */
     h1 {
-        font-size: 2rem;
+        font-size: min(2rem, 6vw);
+        line-height: 44px;
+        padding: 0 52px;
+    }
+
+    .header-controls {
+        top: 15px;
+        right: 15px;
+    }
+
+    .theme-toggle {
+        width: 44px;
+        height: 44px;
     }
     
     .forecast-buttons {
