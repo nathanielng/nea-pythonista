@@ -1,0 +1,72 @@
+{
+  "code": 0,
+  "errorMsg": "",
+  "data": {
+    "records": [
+      {
+        "date": "2024-07-15T00:00:00.000Z",
+        "updatedTimestamp": "2024-07-15T15:04:00.000Z",
+        "timestamp": "2024-07-15T15:04:00.000Z",
+        "general": {
+          "validPeriod": {
+            "start": "2024-07-16T16:30:00.000Z",
+            "end": "2024-07-16T18:30:00.000Z",
+            "text": "12.30 am to 2.30 am"
+          },
+          "temperature": {
+            "low": 26,
+            "high": 36,
+            "unit": "Degrees Celsius"
+          },
+          "relativeHumidity": {
+            "low": 55,
+            "high": 90,
+            "unit": "Percentage"
+          },
+          "forecast": {
+            "code": "FA",
+            "text": "Fair"
+          },
+          "wind": {
+            "speed": {
+              "low": 15,
+              "high": 30
+            },
+            "direction": "SSE"
+          }
+        },
+        "periods": [
+          {
+            "timePeriod": {
+              "start": "2024-07-15T16:00:00.000Z",
+              "end": "2024-07-15T22:00:00.000Z",
+              "text": "Midnight to 6 am"
+            },
+            "regions": {
+              "west": {
+                "code": "FA",
+                "text": "Fair"
+              },
+              "east": {
+                "code": "TL",
+                "text": "Thundery Showers"
+              },
+              "central": {
+                "code": "FA",
+                "text": "Fair"
+              },
+              "north": {
+                "code": "FA",
+                "text": "Fair"
+              },
+              "south": {
+                "code": "CL",
+                "text": "Cloudy"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

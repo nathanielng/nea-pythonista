@@ -1,19 +1,19 @@
 #!/bin/bash
 
 # Examples:
-#   curl -s https://api.data.gov.sg/v1/environment/2-hour-weather-forecast | jq "."
-#   python sg_weather.py --start "2024-01-03" --end "2024-01-08" --get_forecasts
-#   python sg_weather.py --start "2024-01-01" --end "2024-01-08" --parse_forecasts
+#   curl -s https://api-open.data.gov.sg/v2/real-time/api/two-hr-forecast | jq "."
+#   python nea_weather.py --start "2024-01-03" --end "2024-01-08" --get_forecasts
+#   python nea_weather.py --start "2024-01-01" --end "2024-01-08" --parse_forecasts
 
 import argparse
 import datetime
 import json
+import logging
 import os
 import pandas as pd
-import requests
 import time
 
-base_url = 'https://api.data.gov.sg/v1/'
+import lib_nea
 
 
 
@@ -47,33 +47,19 @@ def get_datetime_array(start_dt=datetime.datetime(2024, 1, 1, 0, 0, 0),
 
 # ----- Weather -----
 def get_forecast_json(date='', date_time=''):
-    url = base_url + 'environment/2-hour-weather-forecast'
-    if date != '':
-        response = requests.get(url + f'?date={date}')
-    elif date_time != '':
-        response = requests.get(url + f'?date_time={date_time}')
-    else:
-        response = requests.get(url)
-        
-    if response.status_code == 200:
-        return json.loads(response.text)
-    else:
-        print(f'Error parsing json data. Status code: {response.status_code}')
+    try:
+        return lib_nea.d_query('2hr', date=date or date_time)
+    except lib_nea.NEAError as e:
+        print(f'Error parsing json data. {e}')
         return None
 
 
 def get_temperature_json(date=''):
-    url = base_url + 'environment/air-temperature'
-    if date != '':
-        response = requests.get(url + f'?date={date}')
-    else:
-        response = requests.get(url)
-        
-    if response.status_code == 200:
-        return json.loads(response.text)
-    else:
-        print(f'Error parsing json data. Status code: {response.status_code}')
-        return response.content.decode('utf-8')
+    try:
+        return lib_nea.d_query('temp', date=date)
+    except lib_nea.NEAError as e:
+        print(f'Error parsing json data. {e}')
+        return e.body
 
 
 
@@ -111,7 +97,7 @@ def get_timedata(items):
     return x
 
 
-def get_forecasts(data):
+def get_forecast_rows(data):
     if 'items' not in data:
         return None
 
@@ -161,7 +147,7 @@ def parse_forecasts(csv_file, start_dt, end_dt, increment=86400):
                 td = get_timedata(data['items'][0])
                 print(f"----- Timestamp: {td['timestamp']}. Update_timestamp: {td['update_timestamp']}. Valid: {td['validity_start']} to {td['validity_end']} -----")
 
-            forecast_data = get_forecasts(data)
+            forecast_data = get_forecast_rows(data)
             if forecast_data is None:
                 print(f'----- {x} BAD FORMATTING. THIS ENTRY WILL BE SKIPPED -----')
                 print(json.dumps(data, indent=2, default=str))
@@ -204,6 +190,7 @@ def temperature_main(start_dt, end_dt, csv_file):
 
 
 if __name__ == '__main__':
+    logging.basicConfig(level=logging.INFO)
     parser = argparse.ArgumentParser()
     parser.add_argument('--start', default='2024-01-01')
     parser.add_argument('--end', default='2024-01-07')
