@@ -26,6 +26,9 @@ const FORECASTS = {
 
 const REQUEST_TIMEOUT = 15 * 1000;
 const RATE_LIMIT_PAUSE = 10 * 1000; // data.gov.sg resets its limits every 10 seconds
+// NEA's times are always shown in Singapore time, whatever the device is set to
+const SINGAPORE = 'Asia/Singapore';
+const CLOCK = { hour: '2-digit', minute: '2-digit', timeZone: SINGAPORE };
 const SAVED_KEY_PREFIX = 'nea-weather-saved-v1-';
 
 // An error whose message can be shown on the page as it is
@@ -40,8 +43,10 @@ class WeatherApp {
         this.userMarker = null;
         this.darkMode = false;
         this.saved = {};
+        this.shown = {};
         this.pending = {};
         this.pausedUntil = 0;
+        this.retryTimer = null;
         this.init();
     }
 
@@ -52,6 +57,10 @@ class WeatherApp {
         document.getElementById('areas-grid').classList.add('compact');
         // Only if it is the tab showing: the near-me view opens first where it is on the page
         if (document.getElementById('btn-2hr').classList.contains('active')) this.loadForecast('2hr');
+
+        // Keep an open tab up to date, and check at once when the user comes back to the page
+        setInterval(() => this.refresh(), MINUTE);
+        document.addEventListener('visibilitychange', () => this.refresh());
     }
 
     setupEventListeners() {
@@ -79,8 +88,28 @@ class WeatherApp {
         this.loadForecast(type);
     }
 
-    async loadForecast(type) {
-        this.hideError();
+    // The near-me view has its own tab, so currentForecast alone doesn't say what is on the page
+    isShowing(type) {
+        return !document.getElementById(`forecast-${type}`).classList.contains('hidden');
+    }
+
+    // Asks for a new forecast if the one on the page is due for it
+    refresh() {
+        const type = this.currentForecast;
+        if (document.hidden || !this.isShowing(type) || this.pending[type]) return;
+        const saved = this.getSaved(type);
+        if (saved && this.canReuse(type, saved) && this.shown[type] === saved.data) return;
+
+        const shown = this.shown[type];
+        const section = document.getElementById(`forecast-${type}`);
+        const justExpired = shown && this.hasExpired(type, shown) && !section.classList.contains('expired');
+        if (justExpired) this.markExpired(type, shown);
+        this.loadForecast(type, { quiet: Boolean(shown) && !justExpired });
+    }
+
+    // quiet: a forecast is on the page already, so keep it as it is until there is something new to say
+    async loadForecast(type, { quiet = false } = {}) {
+        if (!quiet) this.hideError();
 
         const saved = this.getSaved(type);
         if (saved && this.canReuse(type, saved)) {
@@ -93,11 +122,14 @@ class WeatherApp {
             }
         }
 
-        this.showLoading();
+        if (!quiet) this.showLoading();
         let notice = '';
         try {
             const data = await this.requestForecast(type);
-            this.renderForecast(type, data);
+            // Drawing the same forecast again would close a popup that is open on the map
+            const unchanged = quiet && JSON.stringify(data) === JSON.stringify(this.shown[type]);
+            if (!unchanged) this.renderForecast(type, data);
+            this.shown[type] = data;
             this.save(type, data);
             if (this.hasExpired(type, data)) {
                 notice = this.describeSaved(type, data);
@@ -106,12 +138,32 @@ class WeatherApp {
             console.error('Error loading forecast:', error);
             const reason = error instanceof ForecastError ? error.message : 'Failed to load weather data.';
             notice = `${reason} ${this.showSaved(type)}`;
+            this.retryAfterPause();
         }
 
         // The user may have moved to another forecast while this one was loading
-        if (type === this.currentForecast) {
+        if (this.isShowing(type)) {
             this.hideLoading();
             if (notice) this.showError(notice);
+            else this.hideError();
+        }
+    }
+
+    // When data.gov.sg has limited requests, tries again by itself once the pause is over
+    retryAfterPause() {
+        const wait = this.pausedUntil - Date.now();
+        if (wait <= 0) return;
+        clearTimeout(this.retryTimer);
+        this.retryTimer = setTimeout(() => this.refresh(), wait + 500);
+    }
+
+    // The near-me view also fetches the 2-hour forecast, so its reply is saved for that tab
+    accept2HourReply(json) {
+        try {
+            const areas = this.convert2HourData(json);
+            if (areas.length > 0) this.save('2hr', areas);
+        } catch (error) {
+            console.error('Unexpected forecast data:', error);
         }
     }
 
@@ -127,7 +179,12 @@ class WeatherApp {
                 this.render4DayOutlook(data);
                 break;
         }
-        // Fade a forecast whose period is over, so it doesn't look like a current one
+        this.shown[type] = data;
+        this.markExpired(type, data);
+    }
+
+    // Fades a forecast whose period is over, so it doesn't look like a current one
+    markExpired(type, data) {
         document.getElementById(`forecast-${type}`).classList.toggle('expired', this.hasExpired(type, data));
     }
 
@@ -159,7 +216,7 @@ class WeatherApp {
 
     formatDateTime(time) {
         return new Date(time).toLocaleString('en-SG', {
-            weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
+            weekday: 'short', day: 'numeric', month: 'short', ...CLOCK
         });
     }
 
@@ -345,6 +402,7 @@ class WeatherApp {
         
         if (this.mapVisible) {
             mapDiv.classList.remove('hidden');
+            document.getElementById('areas-grid').classList.add('map-open');
             toggleBtn.textContent = 'Hide Map';
             this.initMap();
             // Re-render current data on map
@@ -353,6 +411,7 @@ class WeatherApp {
             }
         } else {
             mapDiv.classList.add('hidden');
+            document.getElementById('areas-grid').classList.remove('map-open');
             toggleBtn.textContent = 'Show Map';
         }
     }
@@ -375,16 +434,22 @@ class WeatherApp {
         }, 200);
     }
 
+    // The most important weather in a forecast comes first: "Fair, with afternoon showers" is rain
+    getWeatherKind(forecast) {
+        const text = String(forecast || '').toLowerCase();
+        const night = text.includes('night');
+        if (text.includes('thunder')) return { icon: '⛈️', color: '#4B0082' }; // Indigo
+        if (/shower|rain|drizzle/.test(text)) return { icon: '🌧️', color: '#4169E1' }; // Royal blue
+        if (/haz[ey]|mist|fog/.test(text)) return { icon: '🌫️', color: '#D3D3D3' }; // Light gray
+        if (text.includes('partly cloud')) return { icon: night ? '☁️' : '⛅', color: '#87CEEB' }; // Sky blue
+        if (/cloudy|overcast/.test(text)) return { icon: '☁️', color: '#708090' }; // Slate gray
+        if (/sunny|fair/.test(text)) return { icon: night ? '🌙' : '☀️', color: '#FFD700' }; // Gold
+        if (text.includes('wind')) return { icon: '💨', color: '#00CED1' }; // Dark turquoise
+        return { icon: '🌤️', color: '#32CD32' }; // Lime green (default)
+    }
+
     getWeatherColor(forecast) {
-        const text = forecast.toLowerCase();
-        if (text.includes('sunny') || text.includes('fair')) return '#FFD700'; // Gold
-        if (text.includes('partly cloudy') || text.includes('partly cloud')) return '#87CEEB'; // Sky blue
-        if (text.includes('cloudy') || text.includes('overcast')) return '#708090'; // Slate gray
-        if (text.includes('thundery') || text.includes('thunder')) return '#4B0082'; // Indigo
-        if (text.includes('showers') || text.includes('rain')) return '#4169E1'; // Royal blue
-        if (text.includes('hazy') || text.includes('haze')) return '#D3D3D3'; // Light gray
-        if (text.includes('windy')) return '#00CED1'; // Dark turquoise
-        return '#32CD32'; // Lime green (default)
+        return this.getWeatherKind(forecast).color;
     }
 
     updateMapMarkers(data) {
@@ -529,16 +594,7 @@ class WeatherApp {
     }
 
     getWeatherEmoji(forecast) {
-        if (!forecast || typeof forecast !== 'string') return '🌤️';
-        const text = forecast.toLowerCase();
-        if (text.includes('sunny') || text.includes('fair')) return '☀️';
-        if (text.includes('partly cloudy') || text.includes('partly cloud')) return '⛅';
-        if (text.includes('cloudy') || text.includes('overcast')) return '☁️';
-        if (text.includes('thundery') || text.includes('thunder')) return '⛈️';
-        if (text.includes('showers') || text.includes('rain')) return '🌧️';
-        if (text.includes('hazy') || text.includes('haze')) return '🌫️';
-        if (text.includes('windy')) return '💨';
-        return '🌤️';
+        return this.getWeatherKind(forecast).icon;
     }
 
     render2HourForecast(data) {
@@ -549,11 +605,11 @@ class WeatherApp {
         if (data.length > 0) {
             const start = new Date(data[0].start_time);
             const end = new Date(data[0].end_time);
-            const timeRange = `${start.toLocaleTimeString('en-SG', {hour: '2-digit', minute: '2-digit'})} - ${end.toLocaleTimeString('en-SG', {hour: '2-digit', minute: '2-digit'})}`;
+            const timeRange = `${start.toLocaleTimeString('en-SG', CLOCK)} - ${end.toLocaleTimeString('en-SG', CLOCK)}`;
             
             // Add update time if available
             const updateTime = data[0].update_timestamp ? 
-                `<div style="font-size: 0.8rem; color: #666; margin-top: 5px;">Last updated: ${new Date(data[0].update_timestamp).toLocaleTimeString('en-SG', {hour: '2-digit', minute: '2-digit'})}</div>` : '';
+                `<div class="last-updated">Last updated: ${new Date(data[0].update_timestamp).toLocaleTimeString('en-SG', CLOCK)}</div>` : '';
             
             periodDiv.innerHTML = `Forecast Period: ${timeRange}${updateTime}`;
         } else {
@@ -617,15 +673,16 @@ class WeatherApp {
         // Add valid period and update time
         const validPeriod = data.general?.validPeriod?.text || '';
         const updateTime = data.updatedTimestamp ? 
-            `<div style="font-size: 0.8rem; color: rgba(255,255,255,0.8); margin-top: 8px;">Last updated: ${new Date(data.updatedTimestamp).toLocaleTimeString('en-SG', {hour: '2-digit', minute: '2-digit'})}</div>` : '';
+            `<div class="last-updated">Last updated: ${new Date(data.updatedTimestamp).toLocaleTimeString('en-SG', CLOCK)}</div>` : '';
         
         if (generalForecast) generalParts.push(`<p><strong>🌍 Forecast:</strong> ${this.getWeatherEmoji(generalForecast)} ${generalForecast}</p>`);
         if (validPeriod) generalParts.push(`<p><strong>📅 Valid Period:</strong> ${validPeriod}</p>`);
         if (data.general?.temperature?.low || data.general?.temperature?.high) {
             generalParts.push(`<p><strong>🌡️ Temperature:</strong> ${data.general.temperature?.low || '?'}°C - ${data.general.temperature?.high || '?'}°C</p>`);
         }
-        if (data.general?.relative_humidity?.low || data.general?.relative_humidity?.high) {
-            generalParts.push(`<p><strong>💧 Humidity:</strong> ${data.general.relative_humidity?.low || '?'}% - ${data.general.relative_humidity?.high || '?'}%</p>`);
+        const humidity = data.general?.relativeHumidity || data.general?.relative_humidity;
+        if (humidity?.low || humidity?.high) {
+            generalParts.push(`<p><strong>💧 Humidity:</strong> ${humidity.low || '?'}% - ${humidity.high || '?'}%</p>`);
         }
         if (data.general?.wind?.direction || data.general?.wind?.speed) {
             generalParts.push(`<p><strong>💨 Wind:</strong> ${data.general.wind?.direction || '?'} ${data.general.wind?.speed?.low || '?'}-${data.general.wind?.speed?.high || '?'} km/h</p>`);
@@ -698,7 +755,7 @@ class WeatherApp {
         // Add update timestamp to dedicated div
         const updateDiv = document.getElementById('outlook-update');
         if (updateTimestamp) {
-            updateDiv.textContent = `Last updated: ${new Date(updateTimestamp).toLocaleString('en-SG', {weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'})}`;
+            updateDiv.textContent = `Last updated: ${new Date(updateTimestamp).toLocaleString('en-SG', {weekday: 'short', month: 'short', day: 'numeric', ...CLOCK})}`;
         } else {
             updateDiv.textContent = '';
         }
@@ -724,7 +781,8 @@ class WeatherApp {
                 const dateObj = new Date(dateStr);
                 const dateText = dateObj.toLocaleDateString('en-SG', { 
                     month: 'short', 
-                    day: 'numeric' 
+                    day: 'numeric',
+                    timeZone: SINGAPORE
                 });
                 formattedDate = dayOfWeek ? `${dayOfWeek}, ${dateText}` : dateText;
             } else if (dayOfWeek) {
@@ -768,6 +826,7 @@ class WeatherApp {
 }
 
 // Initialize the app when DOM is loaded
+let weatherApp = null;
 document.addEventListener('DOMContentLoaded', () => {
-    new WeatherApp();
+    weatherApp = new WeatherApp();
 });

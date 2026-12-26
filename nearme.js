@@ -120,10 +120,7 @@ const NearMe = (() => {
         return hour < 7 || hour >= 19;
     }
 
-    function emoji(forecast) {
-        const icon = WeatherApp.prototype.getWeatherEmoji(forecast);
-        return icon === '☀️' && /night/i.test(forecast) ? '🌙' : icon;
-    }
+    const emoji = forecast => WeatherApp.prototype.getWeatherEmoji(forecast);
 
     // ---- Browser storage: a convenience only, so failures are ignored ----
 
@@ -162,6 +159,7 @@ const NearMe = (() => {
             feed.data = FEEDS[name].parse(body.data);
             feed.fetchedAt = Date.now();
             feed.error = null;
+            if (name === 'forecast') weatherApp?.accept2HourReply(body);
             write('sessionStorage', `nearMe.${name}`, { data: feed.data, fetchedAt: feed.fetchedAt });
         } catch (error) {
             console.error(`Near me: ${name} feed failed:`, error);
@@ -371,6 +369,7 @@ const NearMe = (() => {
         $('btn-now').classList.add('active');
         $('forecast-now').classList.remove('hidden');
         $('error').classList.add('hidden');
+        $('loading').classList.add('hidden');
         load();
     }
 
