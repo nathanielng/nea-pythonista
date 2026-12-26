@@ -113,13 +113,25 @@ p {
 }
 
 .error {
-    background: rgba(231, 76, 60, 0.1);
-    color: #e74c3c;
-    border: 1px solid rgba(231, 76, 60, 0.3);
+    background: #fdecea;
+    color: #a93226;
+    border: 1px solid #e6b0aa;
 }
 
 .hidden {
     display: none;
+}
+
+.forecast-section.expired .areas-grid,
+.forecast-section.expired .general-info,
+.forecast-section.expired .regions-grid,
+.forecast-section.expired .outlook-grid {
+    filter: grayscale(1);
+    opacity: 0.6;
+}
+
+.forecast-section.expired .forecast-marker {
+    fill: #999;
 }
 
 .forecast-section {

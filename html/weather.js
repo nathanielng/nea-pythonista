@@ -1,3 +1,36 @@
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+
+// reuseFor: how long a forecast is shown again without asking data.gov.sg for a new one.
+// updateEvery: how often data.gov.sg says each feed is updated.
+const FORECASTS = {
+    '2hr': {
+        label: '2-hour forecast',
+        url: 'https://api-open.data.gov.sg/v2/real-time/api/two-hr-forecast',
+        reuseFor: 5 * MINUTE,
+        updateEvery: 30 * MINUTE
+    },
+    '24hr': {
+        label: '24-hour forecast',
+        url: 'https://api-open.data.gov.sg/v2/real-time/api/twenty-four-hr-forecast',
+        reuseFor: 15 * MINUTE,
+        updateEvery: 6 * HOUR
+    },
+    '4day': {
+        label: '4-day outlook',
+        url: 'https://api-open.data.gov.sg/v2/real-time/api/four-day-outlook',
+        reuseFor: 15 * MINUTE,
+        updateEvery: 12 * HOUR
+    }
+};
+
+const REQUEST_TIMEOUT = 15 * 1000;
+const RATE_LIMIT_PAUSE = 10 * 1000; // data.gov.sg resets its limits every 10 seconds
+const SAVED_KEY_PREFIX = 'nea-weather-saved-v1-';
+
+// An error whose message can be shown on the page as it is
+class ForecastError extends Error {}
+
 class WeatherApp {
     constructor() {
         this.currentForecast = '2hr';
@@ -6,6 +39,9 @@ class WeatherApp {
         this.map = null;
         this.userMarker = null;
         this.darkMode = false;
+        this.saved = {};
+        this.pending = {};
+        this.pausedUntil = 0;
         this.init();
     }
 
@@ -43,49 +79,206 @@ class WeatherApp {
     }
 
     async loadForecast(type) {
-        this.showLoading();
         this.hideError();
 
+        const saved = this.getSaved(type);
+        if (saved && this.canReuse(type, saved)) {
+            try {
+                this.renderForecast(type, saved.data);
+                this.hideLoading();
+                return;
+            } catch (error) {
+                console.error('Could not show the saved forecast:', error);
+            }
+        }
+
+        this.showLoading();
+        let notice = '';
         try {
-            let data;
-            switch(type) {
-                case '2hr':
-                    data = await this.fetch2HourForecast();
-                    this.render2HourForecast(data);
-                    break;
-                case '24hr':
-                    data = await this.fetch24HourForecast();
-                    this.render24HourForecast(data);
-                    break;
-                case '4day':
-                    data = await this.fetch4DayOutlook();
-                    this.render4DayOutlook(data);
-                    break;
+            const data = await this.requestForecast(type);
+            this.renderForecast(type, data);
+            this.save(type, data);
+            if (this.hasExpired(type, data)) {
+                notice = this.describeSaved(type, data);
             }
         } catch (error) {
-            this.showError('Failed to load weather data. Please try again.');
             console.error('Error loading forecast:', error);
-        } finally {
+            const reason = error instanceof ForecastError ? error.message : 'Failed to load weather data.';
+            notice = `${reason} ${this.showSaved(type)}`;
+        }
+
+        // The user may have moved to another forecast while this one was loading
+        if (type === this.currentForecast) {
             this.hideLoading();
+            if (notice) this.showError(notice);
         }
     }
 
-    async fetch2HourForecast() {
-        const response = await fetch('https://api-open.data.gov.sg/v2/real-time/api/two-hr-forecast');
-        const data = await response.json();
-        console.log('Full 2-hour API response:', data); // Debug log to see all available data
-        return this.convert2HourData(data);
+    renderForecast(type, data) {
+        switch(type) {
+            case '2hr':
+                this.render2HourForecast(data);
+                break;
+            case '24hr':
+                this.render24HourForecast(data);
+                break;
+            case '4day':
+                this.render4DayOutlook(data);
+                break;
+        }
+        // Fade a forecast whose period is over, so it doesn't look like a current one
+        document.getElementById(`forecast-${type}`).classList.toggle('expired', this.hasExpired(type, data));
     }
 
-    async fetch24HourForecast() {
-        const response = await fetch('https://api-open.data.gov.sg/v2/real-time/api/twenty-four-hr-forecast');
-        const data = await response.json();
-        return this.organize24HourData(data);
+    // Shows the last saved forecast and returns the words that say how old it is
+    showSaved(type) {
+        const saved = this.getSaved(type);
+        if (saved) {
+            try {
+                this.renderForecast(type, saved.data);
+                return this.describeSaved(type, saved.data);
+            } catch (error) {
+                console.error('Could not show the saved forecast:', error);
+            }
+        }
+        return 'There is no saved forecast to show. Please try again shortly.';
     }
 
-    async fetch4DayOutlook() {
-        const response = await fetch('https://api-open.data.gov.sg/v2/real-time/api/four-day-outlook');
-        return await response.json();
+    describeSaved(type, data) {
+        const { updated, start, end } = this.getForecastTimes(type, data);
+        const label = FORECASTS[type].label;
+        const issued = updated ? ` issued ${this.formatDateTime(updated)}` : '';
+        if (!end) return `Showing the last ${label}${issued}. It may be out of date.`;
+        if (this.hasExpired(type, data)) {
+            const from = start ? `from ${this.formatDateTime(start)} ` : '';
+            return `This ${label} has expired. It covered ${from}to ${this.formatDateTime(end)}.`;
+        }
+        return `Showing the last saved ${label}${issued}. It covers up to ${this.formatDateTime(end)}.`;
+    }
+
+    formatDateTime(time) {
+        return new Date(time).toLocaleString('en-SG', {
+            weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
+        });
+    }
+
+    // When a forecast was issued and the period it covers, in milliseconds (NaN where not given)
+    getForecastTimes(type, data) {
+        if (type === '2hr') {
+            const { update_timestamp, start_time, end_time } = data[0] || {};
+            return { updated: Date.parse(update_timestamp), start: Date.parse(start_time), end: Date.parse(end_time) };
+        }
+        if (type === '24hr') {
+            const issued = Date.parse(data.timestamp);
+            const period = data.general?.validPeriod;
+            return {
+                updated: Date.parse(data.updatedTimestamp),
+                start: Date.parse(period?.start) || issued,
+                end: Date.parse(period?.end) || issued + 24 * HOUR
+            };
+        }
+        // The outlook has no period of its own. data.gov.sg says that it is valid for four days.
+        const record = data.data?.records?.[0];
+        const issued = Date.parse(record?.timestamp);
+        return { updated: Date.parse(record?.updatedTimestamp), start: issued, end: issued + 4 * 24 * HOUR };
+    }
+
+    hasExpired(type, data) {
+        return Date.now() >= this.getForecastTimes(type, data).end;
+    }
+
+    // A saved forecast stands in for a request only for a short time, never past the end of
+    // the period it covers, and only for a minute at a time once the next update is due.
+    canReuse(type, saved) {
+        const now = Date.now();
+        const age = now - saved.fetchedAt;
+        const { updated, end } = this.getForecastTimes(type, saved.data);
+        if (!(age >= 0 && age < FORECASTS[type].reuseFor && now < end)) return false;
+        return now < updated + FORECASTS[type].updateEvery || age < MINUTE;
+    }
+
+    save(type, data) {
+        this.saved[type] = { fetchedAt: Date.now(), data };
+        try {
+            localStorage.setItem(SAVED_KEY_PREFIX + type, JSON.stringify(this.saved[type]));
+        } catch (error) {
+            console.warn('Could not save the forecast in this browser:', error);
+        }
+    }
+
+    getSaved(type) {
+        if (!this.saved[type]) {
+            try {
+                const saved = JSON.parse(localStorage.getItem(SAVED_KEY_PREFIX + type));
+                if (saved?.data) this.saved[type] = saved;
+            } catch (error) {
+                console.warn('Could not read the saved forecast:', error);
+            }
+        }
+        return this.saved[type];
+    }
+
+    // Shares one request between callers that want the same forecast at the same time
+    requestForecast(type) {
+        if (!this.pending[type]) {
+            this.pending[type] = this.fetchForecast(type).finally(() => delete this.pending[type]);
+        }
+        return this.pending[type];
+    }
+
+    async fetchForecast(type) {
+        const json = await this.fetchJson(FORECASTS[type].url);
+        try {
+            if (json.code) throw new Error(`code ${json.code}: ${json.errorMsg}`);
+            switch(type) {
+                case '2hr': {
+                    const areas = this.convert2HourData(json);
+                    if (areas.length === 0) throw new Error('no areas');
+                    return areas;
+                }
+                case '24hr': {
+                    const forecast = this.organize24HourData(json);
+                    if (!forecast) throw new Error('no records');
+                    return forecast;
+                }
+                case '4day':
+                    if (!json.data.records[0].forecasts.length) throw new Error('no forecasts');
+                    return json;
+            }
+        } catch (error) {
+            console.error('Unexpected forecast data:', error);
+            throw new ForecastError("data.gov.sg sent a forecast that this page couldn't read.");
+        }
+    }
+
+    async fetchJson(url) {
+        const limited = 'data.gov.sg is limiting requests right now.';
+        if (Date.now() < this.pausedUntil) throw new ForecastError(limited);
+
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
+        try {
+            const response = await fetch(url, { signal: controller.signal });
+            if (response.status === 429) {
+                this.pausedUntil = Date.now() + RATE_LIMIT_PAUSE;
+                throw new ForecastError(limited);
+            }
+            if (!response.ok) {
+                throw new ForecastError(`data.gov.sg returned an error (${response.status}).`);
+            }
+            return await response.json();
+        } catch (error) {
+            if (error instanceof ForecastError) throw error;
+            console.error('Request failed:', error);
+            if (error instanceof SyntaxError) {
+                throw new ForecastError("data.gov.sg sent a forecast that this page couldn't read.");
+            }
+            throw new ForecastError(navigator.onLine === false
+                ? 'You appear to be offline.'
+                : "Couldn't reach data.gov.sg.");
+        } finally {
+            clearTimeout(timer);
+        }
     }
 
     convert2HourData(data) {
@@ -109,7 +302,7 @@ class WeatherApp {
             start_time: validPeriod.start,
             end_time: validPeriod.end,
             update_timestamp: updateTimestamp
-        })).filter(item => item.latitude && item.longitude);
+        })).filter(item => item.latitude && item.longitude && item.forecast);
     }
 
     organize24HourData(data) {
@@ -118,6 +311,7 @@ class WeatherApp {
         const record = data.data.records[0];
         const result = {
             timestamp: record.timestamp,
+            updatedTimestamp: record.updatedTimestamp,
             date: record.date,
             general: record.general,
             regions: {
@@ -151,13 +345,11 @@ class WeatherApp {
         if (this.mapVisible) {
             mapDiv.classList.remove('hidden');
             toggleBtn.textContent = 'Hide Map';
-            setTimeout(() => {
-                this.initMap();
-                // Re-render current data on map
-                if (this.currentForecast === '2hr') {
-                    this.loadForecast('2hr');
-                }
-            }, 100);
+            this.initMap();
+            // Re-render current data on map
+            if (this.currentForecast === '2hr') {
+                this.loadForecast('2hr');
+            }
         } else {
             mapDiv.classList.add('hidden');
             toggleBtn.textContent = 'Show Map';
@@ -165,6 +357,10 @@ class WeatherApp {
     }
 
     initMap() {
+        if (typeof L === 'undefined') {
+            console.error('The map library did not load');
+            return;
+        }
         if (!this.map) {
             this.map = L.map('weather-map').setView([1.3521, 103.8198], 11);
             L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -211,6 +407,7 @@ class WeatherApp {
                 
                 // Create custom colored circle marker
                 const marker = L.circleMarker([area.latitude, area.longitude], {
+                    className: 'forecast-marker',
                     color: '#ffffff',
                     fillColor: color,
                     fillOpacity: 0.8,
@@ -256,11 +453,12 @@ class WeatherApp {
     }
 
     locateUser() {
+        // The location is marked on the map, so show the map first
+        if (!this.mapVisible) {
+            this.toggleMap();
+        }
         if (!this.map) {
-            // Show map first if not visible
-            if (!this.mapVisible) {
-                this.toggleMap();
-            }
+            alert('The map could not load, so your location cannot be shown. Please check your connection and reload the page.');
             return;
         }
 
