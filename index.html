@@ -6,6 +6,7 @@
     <title>Singapore Weather</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="nearme.css">
 </head>
 <body>
     <div class="container">
@@ -16,7 +17,8 @@
         <p>Real-time weather data from NEA (National Environment Agency)</p>
         
         <div class="forecast-buttons">
-            <button id="btn-2hr" class="forecast-btn active">🕐 2-Hour Forecast</button>
+            <button id="btn-now" class="forecast-btn active">📍 Near Me Now</button>
+            <button id="btn-2hr" class="forecast-btn">🕐 2-Hour Forecast</button>
             <button id="btn-24hr" class="forecast-btn">📅 24-Hour Forecast</button>
             <button id="btn-4day" class="forecast-btn">📊 4-Day Outlook</button>
         </div>
@@ -24,7 +26,21 @@
         <div id="loading" class="loading hidden">Loading weather data...</div>
         <div id="error" class="error hidden"></div>
 
-        <div id="forecast-2hr" class="forecast-section">
+        <div id="forecast-now" class="forecast-section">
+            <h2>Right Now, Near Me</h2>
+            <div id="now-intro" class="now-intro">See the forecast and live readings for where you are.</div>
+            <div class="now-controls">
+                <button id="now-locate" class="toggle-btn">📍 Use my location</button>
+                <select id="now-area" class="now-area" aria-label="Pick an area" disabled>
+                    <option value="">Pick an area</option>
+                </select>
+                <button id="now-refresh" class="toggle-btn hidden">Refresh</button>
+            </div>
+            <div id="now-message" class="now-message" role="status"></div>
+            <div id="now-readings" class="now-readings"></div>
+        </div>
+
+        <div id="forecast-2hr" class="forecast-section hidden">
             <h2>2-Hour Weather Forecast</h2>
             <div id="forecast-period" class="forecast-period"></div>
             <div class="layout-toggle">
@@ -55,5 +71,6 @@
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="script.js"></script>
+    <script src="nearme.js"></script>
 </body>
 </html>
