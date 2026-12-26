@@ -37,10 +37,14 @@ DATA_GOV_SG_API_KEY=your-key
 ## Usage
 
 ```bash
+python src/lib_nea.py
 python src/lib_nea.py --lat 1.290270 --lon 103.851959
 python src/nea_weather.py --start 2024-01-01 --end 2024-01-07 --get_forecasts
 python src/nea_weather.py --start 2024-01-01 --end 2024-01-07 --parse_forecasts
 ```
+
+In Pythonista, `lib_nea.py` uses the phone's location. `--lat` and `--lon` take priority over it.
+If there is neither, it uses 1.290270, 103.851959.
 
 ```python
 import lib_nea

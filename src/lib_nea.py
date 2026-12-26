@@ -45,10 +45,13 @@ urls = {
 TIMEOUT = 30            # seconds
 RATE_LIMIT_WAIT = 10    # data.gov.sg resets its rate limits every 10 seconds
 RATE_LIMIT_RETRIES = 3
+LOCATION_TRIES = 10     # 0.2 seconds apart
 DATA_NOT_FOUND = 17     # 'code' in the reply when a date has no data
 
 SGT = datetime.timezone(datetime.timedelta(hours=8))
 
+DEFAULT_LATITUDE = 1.290270
+DEFAULT_LONGITUDE = 103.851959
 LATITUDE = None
 LONGITUDE = None
 
@@ -459,11 +462,23 @@ def parse_periods(periods, by_period=True):
 def get_location():
     """
     Returns the latitude and longitude of the
-    current location
+    current location. Where there is none (such as on a
+    computer), returns LATITUDE and LONGITUDE
     """
     try:
         import location
-        my_location = location.get_location()
+        # Pythonista gives no location until updates are started,
+        # and it can take a moment to find the first one
+        location.start_updates()
+        try:
+            my_location = location.get_location()
+            for _ in range(LOCATION_TRIES):
+                if my_location:
+                    break
+                time.sleep(0.2)
+                my_location = location.get_location()
+        finally:
+            location.stop_updates()
         return [ my_location['latitude'],
                  my_location['longitude'] ]
     except:
@@ -597,20 +612,16 @@ def main(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument('--key')
-    parser.add_argument('--lat', default=1.290270, help='Latitude')
-    parser.add_argument('--lon', default=103.851959, help='Longitude')
+    parser.add_argument('--lat', type=float,
+                        help=f"Latitude (default: the phone's location, or {DEFAULT_LATITUDE})")
+    parser.add_argument('--lon', type=float,
+                        help=f"Longitude (default: the phone's location, or {DEFAULT_LONGITUDE})")
     args = parser.parse_args()
 
-    LATITUDE = float(args.lat)
-    LONGITUDE = float(args.lon)
-
-    try:
-        x = get_location()
-        if x is not NONE:
-            LATITUDE = x[0]
-            LONGITUDE = x[1]
-    except:
-        pass
+    LATITUDE = DEFAULT_LATITUDE if args.lat is None else args.lat
+    LONGITUDE = DEFAULT_LONGITUDE if args.lon is None else args.lon
+    if args.lat is None and args.lon is None:
+        LATITUDE, LONGITUDE = get_location()
 
     weather_txt = now_cast()
     weather_txt += '\n' + forecast_24hr()

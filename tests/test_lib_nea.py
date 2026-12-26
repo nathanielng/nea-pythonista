@@ -5,10 +5,14 @@ specifications published on data.gov.sg.
 
 Run from the top folder of the repository with: python -m unittest discover tests
 """
+import contextlib
 import copy
+import io
 import json
 import os
+import runpy
 import sys
+import types
 import unittest
 
 from unittest import mock
@@ -206,6 +210,57 @@ class TestRequests(OfflineTest):
         self.assertEqual(self.get.call_args.kwargs['params'],
                          {'date': '2024-07-16', 'paginationToken': 'page-2'})
         self.sleep.assert_called_once_with(lib_nea.RATE_LIMIT_WAIT)
+
+
+class TestLocation(OfflineTest):
+    ANG_MO_KIO = {'latitude': 1.375, 'longitude': 103.839}
+    BEDOK = {'latitude': 1.321, 'longitude': 103.924}
+
+    # Bedok is the nearest area in the fixture to the default location
+    AT_DEFAULT = 'Now: ⛈ at Bedok'
+    AT_ANG_MO_KIO = 'Now: 🌤 at Ang Mo Kio'
+
+    def phone(self, *replies):
+        """Stands in for Pythonista's location module"""
+        location = types.ModuleType('location')
+        location.start_updates = mock.Mock()
+        location.stop_updates = mock.Mock()
+        location.get_location = mock.Mock(side_effect=replies)
+        self.patch(mock.patch.dict(sys.modules, {'location': location}))
+        return location
+
+    def run_script(self, *args):
+        """Runs lib_nea.py as a script, and returns the first line that it prints"""
+        output = io.StringIO()
+        with mock.patch.object(sys, 'argv', ['lib_nea.py', *args]), contextlib.redirect_stdout(output):
+            runpy.run_path(lib_nea.__file__, run_name='__main__')
+        return output.getvalue().splitlines()[0]
+
+    def test_script_uses_the_phone_location(self):
+        location = self.phone(self.ANG_MO_KIO)
+        self.assertEqual(self.run_script(), self.AT_ANG_MO_KIO)
+        location.start_updates.assert_called_once()
+        location.stop_updates.assert_called_once()
+
+    def test_script_waits_for_the_first_location(self):
+        self.phone(None, None, self.ANG_MO_KIO)
+        self.assertEqual(self.run_script(), self.AT_ANG_MO_KIO)
+
+    def test_script_uses_the_default_if_the_phone_gives_no_location(self):
+        location = self.phone(*[None] * 50)
+        self.assertEqual(self.run_script(), self.AT_DEFAULT)
+        location.stop_updates.assert_called_once()
+
+    def test_script_uses_the_default_on_a_computer(self):
+        self.assertEqual(self.run_script(), self.AT_DEFAULT)
+
+    def test_lat_and_lon_win_over_the_phone_location(self):
+        location = self.phone(self.BEDOK)
+        self.assertEqual(self.run_script('--lat', '1.38', '--lon', '103.84'), self.AT_ANG_MO_KIO)
+        location.get_location.assert_not_called()
+
+    def test_lat_and_lon_without_a_phone(self):
+        self.assertEqual(self.run_script('--lat', '1.38', '--lon', '103.84'), self.AT_ANG_MO_KIO)
 
 
 if __name__ == '__main__':
