@@ -1,6 +1,7 @@
 /*
 "Right now, near me" view: the 2-hour forecast for the user's area, plus the
-nearest rain, temperature, PSI and UV readings from data.gov.sg.
+nearest rain, temperature, PM2.5, PSI and UV readings and the forecast for the
+rest of the day, from data.gov.sg.
 
 The view follows its own tab. The other tabs belong to script.js, which hides
 this section and un-highlights this button when one of them is opened.
@@ -10,22 +11,37 @@ const NearMe = (() => {
     const MINUTE = 60 * 1000;
     const HOUR = 60 * MINUTE;
 
-    // keep: how long to reuse a response. Without a key, data.gov.sg allows
-    //       6 real-time calls every 10 seconds, and a full load here uses 5.
+    // In order of importance: data.gov.sg allows 6 calls every 10 seconds, so on
+    // a first visit in the daytime the last of these 7 waits for its turn.
+    // keep: how long to reuse a response.
     // old:  age at which a reading is marked as old. Rain and temperature
-    //       normally arrive 10 to 15 minutes late; PSI and UV are hourly and
-    //       can arrive most of an hour late.
+    //       normally arrive 10 to 15 minutes late; PM2.5, PSI and UV are hourly
+    //       and can arrive most of an hour late.
+    // storage: feeds that change slowly are kept between visits.
     const FEEDS = {
         forecast: { path: 'two-hr-forecast', parse: parseForecast, keep: 5 * MINUTE },
         rain: { path: 'rainfall', parse: parseStations, keep: 2 * MINUTE, old: 30 * MINUTE },
         temperature: { path: 'air-temperature', parse: parseStations, keep: 2 * MINUTE, old: 30 * MINUTE },
-        psi: { path: 'psi', parse: parsePsi, keep: 10 * MINUTE, old: 3 * HOUR },
-        uv: { path: 'uv', parse: parseUv, keep: 10 * MINUTE, old: 3 * HOUR }
+        pm25: { path: 'pm25', parse: data => parseRegions(data, 'pm25_one_hourly'), keep: 10 * MINUTE, old: 2 * HOUR, storage: 'localStorage' },
+        day: { path: 'twenty-four-hr-forecast', parse: parseDay, keep: 15 * MINUTE, storage: 'localStorage' },
+        psi: { path: 'psi', parse: data => parseRegions(data, 'psi_twenty_four_hourly'), keep: 10 * MINUTE, old: 3 * HOUR, storage: 'localStorage' },
+        uv: { path: 'uv', parse: parseUv, keep: 10 * MINUTE, old: 3 * HOUR, storage: 'localStorage' }
     };
     const PSI_BANDS = [[50, 'Good'], [100, 'Moderate'], [200, 'Unhealthy'], [300, 'Very unhealthy'], [Infinity, 'Hazardous']];
+    // 1-hour PM2.5 in µg/m³: https://www.moh.gov.sg/others/haze/
+    const PM25_BANDS = [[55, 'Normal'], [150, 'Elevated'], [250, 'High'], [Infinity, 'Very high']];
     const UV_BANDS = [[2, 'Low'], [5, 'Moderate'], [7, 'High'], [10, 'Very high'], [Infinity, 'Extreme']];
 
     // ---- Reading the feeds: each parser throws if the response has another shape ----
+
+    // Where data.gov.sg places the five regions of the 24-hour forecast, which doesn't say itself
+    const REGIONS = [
+        { name: 'north', lat: 1.41803, lon: 103.82 },
+        { name: 'south', lat: 1.29587, lon: 103.82 },
+        { name: 'east', lat: 1.35735, lon: 103.94 },
+        { name: 'west', lat: 1.35735, lon: 103.7 },
+        { name: 'central', lat: 1.35735, lon: 103.82 }
+    ];
 
     const isNumber = value => typeof value === 'number' && Number.isFinite(value);
 
@@ -64,16 +80,30 @@ const NearMe = (() => {
         };
     }
 
-    function parsePsi(data) {
+    const regionName = name => `${name[0].toUpperCase()}${name.slice(1)} region`;
+
+    // PSI and PM2.5
+    function parseRegions(data, reading) {
         const item = latest(data.items, i => i.timestamp);
-        const values = item?.readings.psi_twenty_four_hourly || {};
+        const values = item?.readings[reading] || {};
         return {
             time: item?.timestamp,
             places: data.regionMetadata.filter(r => isNumber(values[r.name])).map(r => ({
-                name: `${r.name[0].toUpperCase()}${r.name.slice(1)} region`,
+                name: regionName(r.name),
                 lat: r.labelLocation.latitude,
                 lon: r.labelLocation.longitude,
                 value: values[r.name]
+            }))
+        };
+    }
+
+    function parseDay(data) {
+        const record = latest(data.records, r => r.updatedTimestamp);
+        return {
+            periods: (record?.periods || []).map(p => ({
+                start: p.timePeriod.start,
+                end: p.timePeriod.end,
+                regions: Object.fromEntries(Object.entries(p.regions).map(([name, f]) => [name, f.text]))
             }))
         };
     }
@@ -147,25 +177,19 @@ const NearMe = (() => {
     // ---- Loading ----
 
     async function fetchFeed(name) {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 10 * 1000);
         const feed = feeds[name];
         try {
-            const response = await fetch(API + FEEDS[name].path, { signal: controller.signal });
-            if (response.status === 429) throw new Error('data.gov.sg is busy');
-            if (!response.ok) throw new Error(`Could not load (${response.status})`);
-            const body = await response.json();
+            const body = await dataGov.get(API + FEEDS[name].path);
             if (body.code !== 0) throw new Error('Could not load');
             feed.data = FEEDS[name].parse(body.data);
             feed.fetchedAt = Date.now();
             feed.error = null;
-            if (name === 'forecast') weatherApp?.accept2HourReply(body);
-            write('sessionStorage', `nearMe.${name}`, { data: feed.data, fetchedAt: feed.fetchedAt });
+            if (name === 'forecast') weatherApp?.acceptReply('2hr', body);
+            if (name === 'day') weatherApp?.acceptReply('24hr', body);
+            write(FEEDS[name].storage || 'sessionStorage', `nearMe.${name}`, { data: feed.data, fetchedAt: feed.fetchedAt });
         } catch (error) {
             console.error(`Near me: ${name} feed failed:`, error);
-            feed.error = /^(data\.gov\.sg|Could not)/.test(error.message) ? error.message : 'Could not load';
-        } finally {
-            clearTimeout(timer);
+            feed.error = error instanceof ForecastError ? error.message : 'Could not load';
         }
         if (name === 'forecast' && feed.data) useAreas(feed.data.areas);
         render();
@@ -177,6 +201,7 @@ const NearMe = (() => {
         if (loading) return loading;
         const due = Object.keys(FEEDS).filter(name =>
             (name === 'forecast' || place) &&
+            !(name === 'uv' && isUvNight(new Date())) &&
             (feeds[name].error || !feeds[name].data || Date.now() - feeds[name].fetchedAt >= FEEDS[name].keep));
         loading = Promise.all(due.map(fetchFeed)).then(() => {
             loading = null;
@@ -266,7 +291,8 @@ const NearMe = (() => {
         node.id = `now-${name}`;
         node.append(element('now-tile-title', title));
 
-        const shown = feed.data && describe(feed.data);
+        const night = name === 'uv' && isUvNight(now);
+        const shown = (feed.data || night) && describe(feed.data);
         if (!shown) {
             const waiting = !feed.data && !feed.error;
             node.classList.add('now-tile-empty');
@@ -297,13 +323,15 @@ const NearMe = (() => {
         };
     }
 
-    function describePsi(data) {
-        const region = nearest(data.places, place);
-        return region && {
-            value: String(region.value),
-            note: band(PSI_BANDS, region.value),
-            where: `${region.name}, 24-hour PSI`,
-            time: data.time
+    function atRegion(bands, unit, period) {
+        return data => {
+            const region = nearest(data.places, place);
+            return region && {
+                value: `${region.value}${unit}`,
+                note: band(bands, region.value),
+                where: `${region.name}, ${period}`,
+                time: data.time
+            };
         };
     }
 
@@ -341,6 +369,46 @@ const NearMe = (() => {
         return card;
     }
 
+    // "6 pm", "midday" or "midnight"
+    function hourName(time) {
+        const text = inSingapore(new Date(time), { hour: 'numeric', hour12: true }).toLowerCase();
+        return { '12 am': 'midnight', '0 am': 'midnight', '12 pm': 'midday', '0 pm': 'midday' }[text] || text;
+    }
+
+    // What is left of today in the 24-hour forecast. It comes in periods such as midday to 6 pm
+    // and 6 pm to 6 am. After 6 pm the only one left today runs overnight, so tomorrow morning is
+    // shown as well. After midnight, the day that has just begun is "today".
+    function dayCard(now) {
+        const { data, error } = feeds.day;
+        const date = time => inSingapore(new Date(time), { dateStyle: 'short' });
+        const evening = Number(inSingapore(now, { hour: '2-digit', hourCycle: 'h23' })) >= 18;
+        const region = nearest(REGIONS, place);
+        const left = (data?.periods || []).filter(p => new Date(p.end) > now && p.regions[region.name]);
+        const today = left.filter(p => new Date(p.start) <= now || date(p.start) === date(now));
+        const periods = evening ? left.slice(0, today.length + 1) : today;
+
+        const card = element('now-day', '');
+        card.id = 'now-day';
+        card.append(element('now-tile-title', evening ? 'Tonight and tomorrow morning' : 'Rest of today'));
+        periods.forEach(p => {
+            const started = new Date(p.start) <= now;
+            const when = started ? `Until ${hourName(p.end)}` : `${hourName(p.start)} to ${hourName(p.end)}`;
+            const tomorrow = date(started ? p.end : p.start) !== date(now) && hourName(p.end) !== 'midnight';
+            const row = element('now-day-row', '');
+            const label = `${when}${tomorrow ? ' tomorrow' : ''}`;
+            row.append(element('now-day-when', label[0].toUpperCase() + label.slice(1)));
+            row.append(element('', `${emoji(p.regions[region.name])} ${p.regions[region.name]}`));
+            card.append(row);
+        });
+        if (periods.length === 0) {
+            card.append(element('now-tile-note', !data && !error ? 'Loading…' : error || 'No forecast right now'));
+        } else {
+            card.append(element('now-tile-where', `${regionName(region.name)}, from the 24-hour forecast`));
+            if (error) card.append(element('now-tile-time', 'Couldn’t update'));
+        }
+        return card;
+    }
+
     function render() {
         const now = new Date();
         const listFailed = areas.length === 0 && feeds.forecast.error;
@@ -352,12 +420,15 @@ const NearMe = (() => {
         $('now-intro').classList.toggle('hidden', Boolean(place));
         $('now-readings').replaceChildren(...(place ? [
             forecastCard(now),
+            dayCard(now),
             tile('rain', '🌧️ Rain', atStation(mm => (mm > 0
                 ? { value: `${mm} mm`, note: 'In 5 minutes' }
                 : { value: 'None', note: 'In the last 5-minute reading' })), now),
             tile('temperature', '🌡️ Temperature', atStation(c => ({ value: `${c.toFixed(1)}°C` })), now),
-            tile('psi', '😷 PSI', describePsi, now),
-            tile('uv', '🧴 UV index', describeUv(now), now)
+            tile('pm25', '🌫️ PM2.5 now', atRegion(PM25_BANDS, ' µg/m³', 'last hour'), now),
+            tile('psi', '😷 PSI', atRegion(PSI_BANDS, '', 'last 24 hours'), now),
+            tile('uv', '🧴 UV index', describeUv(now), now),
+            element('now-help', 'PM2.5 is the haze in the last hour, so use it for going out now. PSI is an average over 24 hours, so it is slower to show a change.')
         ] : []));
     }
 
@@ -375,7 +446,7 @@ const NearMe = (() => {
 
     function start() {
         Object.keys(FEEDS).forEach(name => {
-            feeds[name] = { data: null, fetchedAt: 0, error: null, ...read('sessionStorage', `nearMe.${name}`) };
+            feeds[name] = { data: null, fetchedAt: 0, error: null, ...read(FEEDS[name].storage || 'sessionStorage', `nearMe.${name}`) };
         });
         $('btn-now').addEventListener('click', open);
         $('now-locate').addEventListener('click', locate);

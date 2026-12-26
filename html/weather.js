@@ -25,7 +25,10 @@ const FORECASTS = {
 };
 
 const REQUEST_TIMEOUT = 15 * 1000;
-const RATE_LIMIT_PAUSE = 10 * 1000; // data.gov.sg resets its limits every 10 seconds
+// Without a key, data.gov.sg allows 6 requests every 10 seconds. The extra half second allows
+// for requests that take longer than others to arrive.
+const RATE_LIMIT = 6;
+const RATE_LIMIT_PAUSE = 10.5 * 1000;
 // NEA's times are always shown in Singapore time, whatever the device is set to
 const SINGAPORE = 'Asia/Singapore';
 const CLOCK = { hour: '2-digit', minute: '2-digit', timeZone: SINGAPORE };
@@ -33,6 +36,97 @@ const SAVED_KEY_PREFIX = 'nea-weather-saved-v1-';
 
 // An error whose message can be shown on the page as it is
 class ForecastError extends Error {}
+
+// Every request to data.gov.sg goes through here, so that the page as a whole stays within the
+// rate limit. A request over the limit waits for its turn instead of being refused.
+class DataGov {
+    constructor() {
+        this.queue = [];
+        this.pending = {};
+        this.pausedUntil = 0;
+        this.started = [];
+        this.timer = null;
+    }
+
+    // Returns the reply as it was sent. Callers that want the same address at the same time share
+    // one request. urgent: the user is waiting for this one, so it goes ahead of the others.
+    get(url, { urgent = false } = {}) {
+        const waiting = this.queue.find(request => request.url === url);
+        if (waiting && urgent) waiting.urgent = true;
+        if (!this.pending[url]) {
+            this.pending[url] = new Promise((resolve, reject) => {
+                this.queue.push({ url, urgent, resolve, reject });
+            }).finally(() => delete this.pending[url]);
+            this.run();
+        }
+        return this.pending[url];
+    }
+
+    // The start times are kept in the browser, so that reloading the page doesn't forget them
+    recentStarts() {
+        const now = Date.now();
+        try {
+            this.started = JSON.parse(localStorage.getItem('nea-weather-requests')) || this.started;
+        } catch { /* private mode: use the times this page knows */ }
+        this.started = this.started.filter(time => time <= now && now - time < RATE_LIMIT_PAUSE);
+        return this.started;
+    }
+
+    // How long the next request has to wait, in milliseconds
+    delay() {
+        if (navigator.onLine === false) return 0; // offline, so it fails at once
+        const started = this.recentStarts();
+        const turn = started.length < RATE_LIMIT ? 0 : started[started.length - RATE_LIMIT] + RATE_LIMIT_PAUSE;
+        return Math.max(0, turn - Date.now(), this.pausedUntil - Date.now());
+    }
+
+    run() {
+        clearTimeout(this.timer);
+        while (this.queue.length > 0) {
+            const delay = this.delay();
+            if (delay > 0) {
+                this.timer = setTimeout(() => this.run(), delay);
+                return;
+            }
+            const next = Math.max(0, this.queue.findIndex(request => request.urgent));
+            const { url, resolve, reject } = this.queue.splice(next, 1)[0];
+            if (navigator.onLine !== false) this.started.push(Date.now());
+            try {
+                localStorage.setItem('nea-weather-requests', JSON.stringify(this.started));
+            } catch { /* private mode or full */ }
+            this.send(url).then(resolve, reject);
+        }
+    }
+
+    async send(url) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
+        try {
+            const response = await fetch(url, { signal: controller.signal });
+            if (response.status === 429) {
+                this.pausedUntil = Date.now() + RATE_LIMIT_PAUSE;
+                throw new ForecastError('data.gov.sg is limiting requests right now.');
+            }
+            if (!response.ok) {
+                throw new ForecastError(`data.gov.sg returned an error (${response.status}).`);
+            }
+            return await response.json();
+        } catch (error) {
+            if (error instanceof ForecastError) throw error;
+            console.error('Request failed:', error);
+            if (error instanceof SyntaxError) {
+                throw new ForecastError("data.gov.sg sent a reply that this page couldn't read.");
+            }
+            throw new ForecastError(navigator.onLine === false
+                ? 'You appear to be offline.'
+                : "Couldn't reach data.gov.sg.");
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+}
+
+const dataGov = new DataGov();
 
 class WeatherApp {
     constructor() {
@@ -45,8 +139,7 @@ class WeatherApp {
         this.saved = {};
         this.shown = {};
         this.pending = {};
-        this.pausedUntil = 0;
-        this.retryTimer = null;
+        this.retried = false; // one quick retry after a failure, then once a minute
         this.init();
     }
 
@@ -122,7 +215,22 @@ class WeatherApp {
             }
         }
 
-        if (!quiet) this.showLoading();
+        // A saved forecast that is still valid can be read while the new one is on its way
+        if (!quiet && saved && !this.hasExpired(type, saved.data)) {
+            try {
+                this.renderForecast(type, saved.data);
+                quiet = true;
+                this.hideLoading();
+            } catch (error) {
+                console.error('Could not show the saved forecast:', error);
+            }
+        }
+
+        if (!quiet) {
+            this.showLoading(dataGov.delay() > 1000
+                ? 'data.gov.sg allows only a few requests at a time. This will load in a few seconds...'
+                : 'Loading weather data...');
+        }
         let notice = '';
         try {
             const data = await this.requestForecast(type);
@@ -131,6 +239,7 @@ class WeatherApp {
             if (!unchanged) this.renderForecast(type, data);
             this.shown[type] = data;
             this.save(type, data);
+            this.retried = false;
             if (this.hasExpired(type, data)) {
                 notice = this.describeSaved(type, data);
             }
@@ -138,7 +247,7 @@ class WeatherApp {
             console.error('Error loading forecast:', error);
             const reason = error instanceof ForecastError ? error.message : 'Failed to load weather data.';
             notice = `${reason} ${this.showSaved(type)}`;
-            this.retryAfterPause();
+            this.retrySoon();
         }
 
         // The user may have moved to another forecast while this one was loading
@@ -149,21 +258,17 @@ class WeatherApp {
         }
     }
 
-    // When data.gov.sg has limited requests, tries again by itself once the pause is over
-    retryAfterPause() {
-        const wait = this.pausedUntil - Date.now();
-        if (wait <= 0) return;
-        clearTimeout(this.retryTimer);
-        this.retryTimer = setTimeout(() => this.refresh(), wait + 500);
+    retrySoon() {
+        if (!this.retried) setTimeout(() => this.refresh(), RATE_LIMIT_PAUSE + 500);
+        this.retried = true;
     }
 
-    // The near-me view also fetches the 2-hour forecast, so its reply is saved for that tab
-    accept2HourReply(json) {
+    // The near-me view uses some of the same forecasts, so its replies are saved for the other tabs
+    acceptReply(type, json) {
         try {
-            const areas = this.convert2HourData(json);
-            if (areas.length > 0) this.save('2hr', areas);
+            this.save(type, this.readForecast(type, json));
         } catch (error) {
-            console.error('Unexpected forecast data:', error);
+            console.error('Could not keep the reply for the other tabs:', error);
         }
     }
 
@@ -285,7 +390,10 @@ class WeatherApp {
     }
 
     async fetchForecast(type) {
-        const json = await this.fetchJson(FORECASTS[type].url);
+        return this.readForecast(type, await dataGov.get(FORECASTS[type].url, { urgent: true }));
+    }
+
+    readForecast(type, json) {
         try {
             if (json.code) throw new Error(`code ${json.code}: ${json.errorMsg}`);
             switch(type) {
@@ -306,36 +414,6 @@ class WeatherApp {
         } catch (error) {
             console.error('Unexpected forecast data:', error);
             throw new ForecastError("data.gov.sg sent a forecast that this page couldn't read.");
-        }
-    }
-
-    async fetchJson(url) {
-        const limited = 'data.gov.sg is limiting requests right now.';
-        if (Date.now() < this.pausedUntil) throw new ForecastError(limited);
-
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
-        try {
-            const response = await fetch(url, { signal: controller.signal });
-            if (response.status === 429) {
-                this.pausedUntil = Date.now() + RATE_LIMIT_PAUSE;
-                throw new ForecastError(limited);
-            }
-            if (!response.ok) {
-                throw new ForecastError(`data.gov.sg returned an error (${response.status}).`);
-            }
-            return await response.json();
-        } catch (error) {
-            if (error instanceof ForecastError) throw error;
-            console.error('Request failed:', error);
-            if (error instanceof SyntaxError) {
-                throw new ForecastError("data.gov.sg sent a forecast that this page couldn't read.");
-            }
-            throw new ForecastError(navigator.onLine === false
-                ? 'You appear to be offline.'
-                : "Couldn't reach data.gov.sg.");
-        } finally {
-            clearTimeout(timer);
         }
     }
 
@@ -806,7 +884,8 @@ class WeatherApp {
         }).join('');
     }
 
-    showLoading() {
+    showLoading(message) {
+        document.getElementById('loading').textContent = message;
         document.getElementById('loading').classList.remove('hidden');
     }
 
