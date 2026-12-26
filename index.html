@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
     <title>Singapore Weather</title>
     <link rel="icon" href="icons/tab-32.png" sizes="32x32" type="image/png">
     <link rel="icon" href="icons/tab.svg" sizes="any" type="image/svg+xml">
@@ -10,71 +11,73 @@
     <meta name="apple-mobile-web-app-title" content="SG Weather">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="style.css">
-    <link rel="stylesheet" href="nearme.css">
 </head>
 <body>
-    <div class="container">
-        <div class="header-controls">
-            <button id="theme-toggle" class="theme-toggle">🌙</button>
-        </div>
-        <h1>Singapore Weather</h1>
-        <p>Real-time weather data from NEA (National Environment Agency)</p>
-        
-        <div class="forecast-buttons">
-            <button id="btn-now" class="forecast-btn active">📍 Near Me Now</button>
-            <button id="btn-2hr" class="forecast-btn">🕐 2-Hour Forecast</button>
-            <button id="btn-24hr" class="forecast-btn">📅 24-Hour Forecast</button>
-            <button id="btn-4day" class="forecast-btn">📊 4-Day Outlook</button>
-        </div>
-
-        <div id="loading" class="loading hidden">Loading weather data...</div>
-        <div id="error" class="error hidden"></div>
-
-        <div id="forecast-now" class="forecast-section">
-            <h2>Right Now, Near Me</h2>
-            <div id="now-intro" class="now-intro">See the forecast and live readings for where you are.</div>
-            <div class="now-controls">
-                <button id="now-locate" class="toggle-btn">📍 Use my location</button>
-                <select id="now-area" class="now-area" aria-label="Pick an area" disabled>
+    <main class="page">
+        <section id="now" class="now" aria-labelledby="title">
+            <div class="bar">
+                <h1 id="title">Singapore Weather</h1>
+                <button id="refresh" class="round" aria-label="Refresh"></button>
+                <button id="theme-toggle" class="round" aria-label="Dark mode"></button>
+            </div>
+            <div class="place">
+                <button id="now-locate" class="round" aria-label="Use my location"></button>
+                <select id="now-area" aria-label="Pick an area" disabled>
                     <option value="">Pick an area</option>
                 </select>
-                <button id="now-refresh" class="toggle-btn hidden">Refresh</button>
             </div>
-            <div id="now-message" class="now-message" role="status"></div>
-            <div id="now-readings" class="now-readings"></div>
-        </div>
+            <p id="now-message" class="note" role="status"></p>
+            <div id="now-hero"></div>
+            <div id="now-readings"></div>
+        </section>
 
-        <div id="forecast-2hr" class="forecast-section hidden">
-            <h2>2-Hour Weather Forecast</h2>
-            <div id="forecast-period" class="forecast-period"></div>
-            <div class="layout-toggle">
-                <button id="toggle-layout" class="toggle-btn">Standard View</button>
-                <button id="toggle-map" class="toggle-btn">Show Map</button>
-                <button id="locate-user" class="toggle-btn">📍 My Location</button>
+        <section id="two-hour" aria-labelledby="two-hour-title">
+            <div class="heading">
+                <h2 id="two-hour-title">Next 2 hours</h2>
+                <span id="two-hour-when" class="when"></span>
             </div>
-            <div id="weather-map" class="weather-map hidden"></div>
-            <div id="areas-grid" class="areas-grid"></div>
-        </div>
+            <p id="two-hour-status" class="status" role="status"></p>
+            <div id="two-hour-summary"></div>
+            <div id="two-hour-body">
+                <div id="dot-map" class="dot-map"></div>
+                <div id="weather-map" class="weather-map hidden"></div>
+                <div class="map-foot">
+                    <span id="map-caption" role="status"></span>
+                    <button id="toggle-map" class="text-button">Street map</button>
+                </div>
+                <div id="groups"></div>
+            </div>
+        </section>
 
-        <div id="forecast-24hr" class="forecast-section hidden">
-            <h2>24-Hour Weather Forecast</h2>
-            <div id="general-info" class="general-info"></div>
-            <div id="regions-grid" class="regions-grid"></div>
-        </div>
+        <section id="today" aria-labelledby="today-title">
+            <div class="heading">
+                <h2 id="today-title">Next 24 hours</h2>
+                <span id="today-when" class="when"></span>
+            </div>
+            <p id="today-status" class="status" role="status"></p>
+            <div id="today-body"></div>
+        </section>
 
-        <div id="forecast-4day" class="forecast-section hidden">
-            <h2>4-Day Weather Outlook</h2>
-            <div id="outlook-update" class="forecast-period"></div>
-            <div id="outlook-grid" class="outlook-grid"></div>
-        </div>
-    </div>
+        <section id="four-day" aria-labelledby="four-day-title">
+            <div class="heading">
+                <h2 id="four-day-title">Next 4 days</h2>
+                <span id="four-day-when" class="when"></span>
+            </div>
+            <p id="four-day-status" class="status" role="status"></p>
+            <div id="four-day-body"></div>
+        </section>
 
-    <footer class="acknowledgement">
-        Created using Kiro CLI on 28 Dec 2025
-    </footer>
+        <footer>
+            Weather data from NEA (National Environment Agency), through data.gov.sg. Times are in Singapore time.
+            Created using Kiro CLI on 28 Dec 2025.
+        </footer>
+    </main>
+    <div id="toast" class="toast" role="status"></div>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="script.js"></script>
+    <script src="icons.js"></script>
+    <script src="feeds.js"></script>
     <script src="nearme.js"></script>
+    <script src="script.js"></script>
 </body>
 </html>
