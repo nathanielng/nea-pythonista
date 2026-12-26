@@ -1,0 +1,41 @@
+{
+  "code": 0,
+  "errorMsg": "",
+  "data": {
+    "records": [
+      {
+        "date": "2024-07-17T00:00:00.000Z",
+        "updatedTimestamp": "2024-07-16T21:20:50.000Z",
+        "timestamp": "2024-07-16T21:17:00.000Z",
+        "forecasts": [
+          {
+            "timestamp": "2024-07-17T16:00:00.000Z",
+            "temperature": {
+              "low": 26,
+              "high": 33,
+              "unit": "Degrees Celsius"
+            },
+            "relativeHumidity": {
+              "low": 50,
+              "high": 80,
+              "unit": "Percentage"
+            },
+            "forecast": {
+              "summary": "Fair and occasionally windy",
+              "code": "FA",
+              "text": "Fair"
+            },
+            "day": "Thursday",
+            "wind": {
+              "speed": {
+                "low": 35,
+                "high": 40
+              },
+              "direction": "SSE"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

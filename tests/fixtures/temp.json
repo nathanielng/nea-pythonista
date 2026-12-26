@@ -1,0 +1,30 @@
+{
+  "code": 0,
+  "errorMsg": "",
+  "data": {
+    "stations": [
+      {
+        "id": "S108",
+        "deviceId": "S108",
+        "name": "Marina Gardens Drive",
+        "labelLocation": {
+          "latitude": 1.2799,
+          "longitude": 103.8703
+        }
+      }
+    ],
+    "readings": [
+      {
+        "timestamp": "2024-07-16T15:59:00.000Z",
+        "data": [
+          {
+            "stationId": "S108",
+            "value": 29
+          }
+        ]
+      }
+    ],
+    "readingType": "DBT 1M F",
+    "readingUnit": "deg C"
+  }
+}

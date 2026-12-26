@@ -3,12 +3,22 @@
 import argparse
 import datetime
 import json
+import logging
 import math
+import os
 import requests
 import re
+import time
 import urllib.parse
 
 from pytz import timezone
+
+try:
+    # Optional: Pythonista may not have python-dotenv
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
 
 
 try:
@@ -20,15 +30,24 @@ except:
     ios_pythonista = False
 
 
+# Response formats: see docs/NEA-APIs.md
+base_url = 'https://api-open.data.gov.sg/v2/real-time/api/'
 urls = {
-    '2hr': 'https://api.data.gov.sg/v1/environment/2-hour-weather-forecast',
-    '24hr': 'https://api.data.gov.sg/v1/environment/24-hour-weather-forecast',
-    '4d': 'https://api.data.gov.sg/v1/environment/4-day-weather-forecast',
-    'temp': 'https://api.data.gov.sg/v1/environment/air-temperature',
-    'psi': 'https://api.data.gov.sg/v1/environment/psi',
-    'pm25': 'https://api.data.gov.sg/v1/environment/pm25',
-    'uv': 'https://api.data.gov.sg/v1/environment/uv-index'
+    '2hr': base_url + 'two-hr-forecast',
+    '24hr': base_url + 'twenty-four-hr-forecast',
+    '4d': base_url + 'four-day-outlook',
+    'temp': base_url + 'air-temperature',
+    'psi': base_url + 'psi',
+    'pm25': base_url + 'pm25',
+    'uv': base_url + 'uv'
 }
+
+TIMEOUT = 30            # seconds
+RATE_LIMIT_WAIT = 10    # data.gov.sg resets its rate limits every 10 seconds
+RATE_LIMIT_RETRIES = 3
+DATA_NOT_FOUND = 17     # 'code' in the reply when a date has no data
+
+SGT = datetime.timezone(datetime.timedelta(hours=8))
 
 LATITUDE = None
 LONGITUDE = None
@@ -39,20 +58,92 @@ def parse_quote(url):
     return urllib.parse.quote(url)
 
 
+class NEAError(Exception):
+    """
+    Raised when data.gov.sg does not return usable data.
+    `status` is the HTTP status code, and `body` is the raw reply
+    """
+    def __init__(self, message, status=None, body=''):
+        super().__init__(message)
+        self.status = status
+        self.body = body
+
+
+def api_get(key, date='', page_token=''):
+    """
+    Sends one request to data.gov.sg. An API key is optional, and
+    is read from the environment variable DATA_GOV_SG_API_KEY
+    """
+    params = {}
+    if date:
+        params['date'] = date
+    if page_token:
+        params['paginationToken'] = page_token
+
+    headers = {}
+    api_key = os.getenv('DATA_GOV_SG_API_KEY')
+    if api_key:
+        headers['x-api-key'] = api_key
+    return requests.get(urls[key], params=params, headers=headers, timeout=TIMEOUT)
+
+
 def t_query(key):
     """
-    Returns the raw text from a query
+    Returns the raw text from a query, in the v2 API's own format
     """
-    url = urls[key]
-    resp = requests.get(url)
-    return resp.text
+    return api_get(key).text
 
 
-def d_query(key):
+def get_page(key, date='', page_token=''):
     """
-    Returns a dictionary object from a query
+    Returns the 'data' part of one reply, or None if there is no data
+    for that date. Requests for a date can need many pages, so those
+    wait and try again when the rate limit is reached.
     """
-    return json.loads(t_query(key))
+    retries = RATE_LIMIT_RETRIES if date else 0
+    resp = api_get(key, date, page_token)
+    while resp.status_code == 429 and retries > 0:
+        logging.info(f'Rate limit reached. Waiting {RATE_LIMIT_WAIT} seconds')
+        time.sleep(RATE_LIMIT_WAIT)
+        resp = api_get(key, date, page_token)
+        retries -= 1
+
+    try:
+        reply = json.loads(resp.text)
+    except ValueError:
+        reply = None
+    if not isinstance(reply, dict):
+        reply = {}
+
+    if resp.status_code == 404 and reply.get('code') == DATA_NOT_FOUND:
+        return None
+    if resp.status_code != 200 or not reply.get('data'):
+        msg = reply.get('errorMsg') or 'no data in the reply'
+        raise NEAError(f"'{key}' query failed. Status code: {resp.status_code} ({msg})",
+                       status=resp.status_code, body=resp.text)
+    return reply['data']
+
+
+def d_query(key, date=''):
+    """
+    Returns a dictionary object from a query, in the layout of the older
+    v1 API (see `to_v1`), which is what the parsers below expect.
+
+    `date` is optional: YYYY-MM-DD returns every reading for that day,
+    and YYYY-MM-DDTHH:MM:SS returns the latest reading at that time.
+    """
+    data = get_page(key, date)
+    d = to_v1(key, data or {})
+    seen = set()
+    while data:
+        token = data.get('paginationToken')
+        if not date or not token or token in seen:
+            break
+        seen.add(token)
+        data = get_page(key, date, token)
+        if data:
+            merge_v1(d, to_v1(key, data))
+    return d
 
 
 def d_pprint(d, verbose=True):
@@ -63,6 +154,166 @@ def d_pprint(d, verbose=True):
     if verbose is True:
         print(txt)
     return txt
+
+
+# ----- Conversion from the v2 API to the v1 layout -----
+def to_sgt(timestamp):
+    """
+    Converts a timestamp to Singapore time, e.g.
+    2024-07-16T16:30:00.000Z becomes 2024-07-17T00:30:00+08:00
+    """
+    if not timestamp:
+        return timestamp
+    t = datetime.datetime.fromisoformat(re.sub('Z$', '+00:00', timestamp))
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=SGT)
+    return t.astimezone(SGT).isoformat(timespec='seconds')
+
+
+def convert_timestamps(x):
+    return {
+        'update_timestamp': to_sgt(x.get('update_timestamp') or x.get('updatedTimestamp')),
+        'timestamp': to_sgt(x.get('timestamp'))
+    }
+
+
+def convert_period(period):
+    return {
+        'start': to_sgt(period['start']),
+        'end': to_sgt(period['end'])
+    }
+
+
+def convert_2hr(data):
+    items = []
+    for x in data.get('items', []):
+        item = convert_timestamps(x)
+        if 'valid_period' in x:
+            item['valid_period'] = convert_period(x['valid_period'])
+        if 'forecasts' in x:
+            item['forecasts'] = x['forecasts']
+        items.append(item)
+    return {'area_metadata': data.get('area_metadata', []), 'items': items}
+
+
+def convert_24hr(data):
+    items = []
+    for x in data.get('records', []):
+        general = x['general']
+        item = convert_timestamps(x)
+        item['valid_period'] = convert_period(general['validPeriod'])
+        item['general'] = {
+            'forecast': general['forecast']['text'],
+            'relative_humidity': general['relativeHumidity'],
+            'temperature': general['temperature'],
+            'wind': general['wind']
+        }
+        item['periods'] = [{
+            'time': convert_period(p['timePeriod']),
+            'regions': {name: r['text'] for name, r in p['regions'].items()}
+        } for p in x['periods']]
+        items.append(item)
+    return {'items': items}
+
+
+def convert_4d(data):
+    items = []
+    for x in data.get('records', []):
+        item = convert_timestamps(x)
+        item['forecasts'] = []
+        for f in x['forecasts']:
+            timestamp = to_sgt(f['timestamp'])
+            item['forecasts'].append({
+                'temperature': f['temperature'],
+                'date': timestamp[:10],
+                'forecast': f['forecast']['summary'],
+                'relative_humidity': f['relativeHumidity'],
+                'wind': f['wind'],
+                'timestamp': timestamp
+            })
+        items.append(item)
+    return {'items': items}
+
+
+def convert_temp(data):
+    # The documentation names the coordinates 'labelLocation', but
+    # live replies have been reported to name them 'location'
+    stations = [{
+        'id': s['id'],
+        'device_id': s['deviceId'],
+        'name': s['name'],
+        'location': s.get('location') or s.get('labelLocation')
+    } for s in data.get('stations', [])]
+    items = [{
+        'timestamp': to_sgt(r['timestamp']),
+        'readings': [{'station_id': x['stationId'], 'value': x['value']} for x in r['data']]
+    } for r in data.get('readings', [])]
+    return {
+        'metadata': {
+            'stations': stations,
+            'reading_type': data.get('readingType'),
+            'reading_unit': data.get('readingUnit')
+        },
+        'items': items
+    }
+
+
+def convert_regions(data):
+    """
+    For PSI and PM2.5
+    """
+    region_metadata = [{
+        'name': r['name'].lower(),
+        'label_location': r['labelLocation']
+    } for r in data.get('regionMetadata', [])]
+    items = []
+    for x in data.get('items', []):
+        item = convert_timestamps(x)
+        item['readings'] = x['readings']
+        items.append(item)
+    return {'region_metadata': region_metadata, 'items': items}
+
+
+def convert_uv(data):
+    items = []
+    for x in data.get('records', []):
+        item = convert_timestamps(x)
+        item['index'] = [{'value': i['value'], 'timestamp': to_sgt(i['hour'])} for i in x['index']]
+        items.append(item)
+    return {'items': items}
+
+
+converters = {
+    '2hr': convert_2hr,
+    '24hr': convert_24hr,
+    '4d': convert_4d,
+    'temp': convert_temp,
+    'psi': convert_regions,
+    'pm25': convert_regions,
+    'uv': convert_uv
+}
+
+
+def to_v1(key, data):
+    """
+    Converts the 'data' part of a v2 reply to the layout of the v1 API.
+    With no data, 'items' is [{}], as it was in the v1 API.
+    """
+    d = converters[key](data)
+    d['items'] = d['items'] or [{}]
+    d['api_info'] = {'status': 'healthy'}
+    return d
+
+
+def merge_v1(d, page):
+    """
+    Adds the items (and any new weather stations) in `page` to `d`
+    """
+    d['items'] += [item for item in page['items'] if item]
+    if 'metadata' in d:
+        stations = d['metadata']['stations']
+        ids = {s['id'] for s in stations}
+        stations += [s for s in page['metadata']['stations'] if s['id'] not in ids]
 
 
 # ----- Utilities -----
