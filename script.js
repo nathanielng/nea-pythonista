@@ -14,7 +14,8 @@ class WeatherApp {
         this.loadThemePreference();
         // Set initial compact view
         document.getElementById('areas-grid').classList.add('compact');
-        this.loadForecast('2hr');
+        // Only if it is the tab showing: the near-me view opens first where it is on the page
+        if (document.getElementById('btn-2hr').classList.contains('active')) this.loadForecast('2hr');
     }
 
     setupEventListeners() {
