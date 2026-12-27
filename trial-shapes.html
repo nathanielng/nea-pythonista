@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Shapes for the simple map</title>
+    <style>body { margin: 8px; font: 13px sans-serif; } svg { width: 1000px; background: #cfe3f3; } pre { white-space: pre-wrap; word-break: break-all; font-size: 10px; }</style>
+</head>
+<body>
+<div id="picture"></div>
+<pre id="out">starting</pre>
+<script type="module">
+// Makes small shapes for the page's own map from URA's planning areas and OpenStreetMap. A trial, not part of the app.
+import { topology } from 'https://esm.sh/topojson-server@3.0.1';
+import { presimplify, simplify } from 'https://esm.sh/topojson-simplify@3.0.3';
+import { merge, mesh } from 'https://esm.sh/topojson-client@3.1.0';
+import { VectorTile } from 'https://esm.sh/@mapbox/vector-tile@2.0.3';
+import Pbf from 'https://esm.sh/pbf@4.0.1';
+
+const out = document.getElementById('out');
+const log = text => { out.textContent += `\n${text}`; };
+const SCALE = 765, WEST = 103.6, NORTH = 1.48;
+const at = ([lon, lat]) => [(lon - WEST) * SCALE, (NORTH - lat) * SCALE];
+const areaOf = ring => Math.abs(ring.reduce((a, p, i) => { const q = ring.at(i - 1); return a + q[0] * p[1] - p[0] * q[1]; }, 0) / 2);
+
+// A path in tenths of a unit, each step from the last point
+function path(lines, closed) {
+    let x = 0, y = 0;
+    return lines.map(line => {
+        const steps = [];
+        line.forEach(([px, py]) => {
+            const nx = Math.round(px * 10), ny = Math.round(py * 10);
+            if (steps.length && nx === x && ny === y) return;
+            steps.push(`${nx - x} ${ny - y}`);
+            x = nx; y = ny;
+        });
+        if (steps.length < (closed ? 3 : 2)) return '';
+        const text = `m${steps[0]}l${steps.slice(1).join(' ')}${closed ? 'z' : ''}`;
+        if (closed) { const [fx, fy] = line[0]; x = Math.round(fx * 10); y = Math.round(fy * 10); }
+        return text;
+    }).join('').replaceAll(' -', '-');
+}
+
+// Drops points that are nearly on the line between their neighbours
+function thin(line, far) {
+    if (line.length < 3) return line;
+    const [a, b] = [line[0], line.at(-1)];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    let worst = 0, where = 0;
+    line.slice(1, -1).forEach((p, i) => {
+        const d = len ? Math.abs((b[0] - a[0]) * (a[1] - p[1]) - (a[0] - p[0]) * (b[1] - a[1])) / len : Math.hypot(p[0] - a[0], p[1] - a[1]);
+        if (d > worst) { worst = d; where = i + 1; }
+    });
+    return worst > far ? [...thin(line.slice(0, where + 1), far).slice(0, -1), ...thin(line.slice(where), far)] : [a, b];
+}
+
+try {
+    const poll = await (await fetch('https://api-open.data.gov.sg/v1/public/api/datasets/d_4765db0e87b9c86336792efe8a1f7a66/poll-download')).json();
+    const geo = await (await fetch(poll.data.url)).json();
+    const names = geo.features.map(f => f.properties.PLN_AREA_N || (f.properties.Description?.match(/PLN_AREA_N<\/th> <td>([^<]+)/) || [])[1]);
+    log(`${geo.features.length} areas: ${names.join(', ')}`);
+    geo.features.forEach(f => {
+        const flat = c => (typeof c[0] === 'number' ? at(c) : c.map(flat));
+        f.geometry.coordinates = flat(f.geometry.coordinates);
+    });
+    const full = presimplify(topology({ areas: geo }, 1e6));
+    let shapes;
+    for (const weight of [0.05, 0.15, 0.3]) {
+        const small = simplify(full, weight);
+        const land = merge(small, small.objects.areas.geometries).coordinates.flatMap(poly => poly.filter((ring, i) => areaOf(ring) > (i ? 1.5 : 0.7)));
+        const borders = mesh(small, small.objects.areas, (a, b) => a !== b).coordinates;
+        const made = { land: path(land.map(r => r.slice(0, -1)), true), borders: path(borders, false) };
+        log(`detail ${weight}: coast ${made.land.length} characters in ${land.length} pieces, borders ${made.borders.length}`);
+        if (weight === 0.15) shapes = { ...made, rings: land };
+    }
+
+    const info = await (await fetch('https://tiles.openfreemap.org/planet')).json();
+    const water = [], roads = [];
+    const Z = 11, N = 2 ** Z;
+    const tx = lon => Math.floor((lon + 180) / 360 * N), ty = lat => Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * N);
+    const classes = {};
+    for (let x = tx(103.6); x <= tx(104.09); x++) for (let y = ty(1.475); y <= ty(1.2); y++) {
+        const tile = new VectorTile(new Pbf(await (await fetch(info.tiles[0].replace('{z}', Z).replace('{x}', x).replace('{y}', y))).arrayBuffer()));
+        const place = (layer, p) => at([(x + p.x / layer.extent) / N * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + p.y / layer.extent) / N))) * 180 / Math.PI]);
+        const w = tile.layers.water;
+        for (let i = 0; w && i < w.length; i++) {
+            const f = w.feature(i);
+            classes[f.properties.class] = (classes[f.properties.class] || 0) + 1;
+            if (['ocean', 'swimming_pool', 'dock'].includes(f.properties.class)) continue;
+            f.loadGeometry().map(r => r.map(p => place(w, p))).filter(r => areaOf(r) > 1.2).forEach(r => water.push(r));
+        }
+        const t = tile.layers.transportation;
+        for (let i = 0; t && i < t.length; i++) {
+            const f = t.feature(i);
+            if (f.properties.class === 'motorway' && !f.properties.ramp) f.loadGeometry().forEach(l => roads.push(l.map(p => place(t, p))));
+        }
+    }
+    log(`water kinds ${JSON.stringify(classes)}; ${water.length} pieces; ${roads.length} road pieces`);
+
+    // Only what is in Singapore: inside the coast
+    const inRing = ([px, py], ring) => ring.reduce((is, [ax, ay], i) => { const [bx, by] = ring.at(i - 1); return (ay > py) !== (by > py) && px < (bx - ax) * (py - ay) / (by - ay) + ax ? !is : is; }, false);
+    const onLand = p => shapes.rings.some(ring => inRing(p, ring));
+    const lakes = water.filter(r => r.filter(onLand).length > r.length * 0.4).map(r => thin([...r], 0.25));
+    // The two carriageways are one line here: a stretch beside one already drawn is left out
+    const kept = [];
+    const taken = new Set();
+    const cell = ([px, py]) => `${Math.round(px / 0.8)},${Math.round(py / 0.8)}`;
+    const near = ([px, py]) => [-0.8, 0, 0.8].some(dx => [-0.8, 0, 0.8].some(dy => taken.has(cell([px + dx, py + dy]))));
+    const dense = line => line.flatMap((p, i) => { if (!i) return [p]; const q = line[i - 1], n = Math.ceil(Math.hypot(p[0] - q[0], p[1] - q[1]) / 0.5) || 1; return Array.from({ length: n }, (_, k) => [q[0] + (p[0] - q[0]) * (k + 1) / n, q[1] + (p[1] - q[1]) * (k + 1) / n]); });
+    roads.map(dense).sort((a, b) => b.length - a.length).forEach(line => {
+        const runs = [[]];
+        line.forEach(p => { if (onLand(p) && !near(p)) runs.at(-1).push(p); else if (runs.at(-1).length) runs.push([]); });
+        runs.filter(r => r.length > 8).forEach(r => kept.push(r));
+        runs.flat().forEach(p => taken.add(cell(p)));
+    });
+    const lakePath = path(lakes, true);
+    const roadPath = path(kept.map(l => thin(l, 0.3)), false);
+    log(`reservoirs ${lakePath.length} characters in ${lakes.length} pieces, expressways ${roadPath.length} in ${kept.length}`);
+    document.getElementById('picture').innerHTML = `<svg viewBox="0 0 372 225"><g transform="scale(0.1)" fill="none"><path d="${shapes.land}" fill="#f1eee6" stroke="#9aa6b0" stroke-width="5"/><path d="${lakePath}" fill="#cfe3f3"/><path d="${shapes.borders}" stroke="#c9c5ba" stroke-width="4"/><path d="${roadPath}" stroke="#d9a441" stroke-width="6"/></g></svg>`;
+    log(`LAND ${shapes.land}\nBORDERS ${shapes.borders}\nLAKES ${lakePath}\nROADS ${roadPath}\ndone`);
+} catch (error) {
+    log(`failed: ${error.message} ${error.stack}`);
+}
+</script>
+</body>
+</html>
