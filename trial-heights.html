@@ -33,7 +33,37 @@ function report(name, list) {
     const common = Object.entries(heights.reduce((a, h) => ({ ...a, [h]: (a[h] || 0) + 1 }), {})).sort((a, b) => b[1] - a[1]).slice(0, 7);
     const share = n => `${n} (${Math.round(n / list.length * 100)}%)`;
     const big = list.filter(b => b.area > 400);
-    log(`${name}: ${list.length} buildings; exactly 5 m ${share(heights.filter(h => h === 5).length)}; none ${heights.filter(h => h === undefined).length}; over 20 m ${heights.filter(h => h > 20).length}; tallest ${Math.max(...heights.filter(Number.isFinite))} | larger than 400 sq m: ${big.length}, exactly 5 m ${Math.round(big.filter(b => b.h === 5).length / big.length * 100)}% | common ${JSON.stringify(common)}`);
+    log(`${name}: ${list.length} buildings; exactly 5 m ${share(heights.filter(h => h === 5).length)}; none ${heights.filter(h => h === undefined).length}; over 20 m ${heights.filter(h => h > 20).length}; tallest ${heights.reduce((a, h) => (h > a ? h : a), 0)} | larger than 400 sq m: ${big.length}, exactly 5 m ${Math.round(big.filter(b => b.h === 5).length / big.length * 100)}% | common ${JSON.stringify(common)}`);
+}
+
+// A plain slanted drawing: blue has a height in the data, grey has none and stands at the filler 5 m
+function draw(name, list, lon0, lat0) {
+    const W = 620, H = 400;
+    const canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H; canvas.title = name;
+    canvas.style.cssText = 'margin: 4px; border: 1px solid #ccc';
+    document.body.append(canvas);
+    const c = canvas.getContext('2d');
+    c.fillStyle = '#f4f3ef'; c.fillRect(0, 0, W, H);
+    const k = 0.52, a = -0.35;
+    const at = ([lon, lat], h) => {
+        const e = (lon - lon0) * 111290, n = (lat - lat0) * 110570;
+        const x = e * Math.cos(a) - n * Math.sin(a), y = e * Math.sin(a) + n * Math.cos(a);
+        return [W / 2 + x * k, H * 0.62 - y * k * 0.55 - h * k * 0.83];
+    };
+    const depth = b => at([b.lon, b.lat], 0)[1];
+    const shape = points => { c.beginPath(); points.forEach((q, i) => c[i ? 'lineTo' : 'moveTo'](...q)); c.closePath(); c.fill(); c.stroke(); };
+    c.lineWidth = 0.5;
+    [...list].sort((p, q) => depth(p) - depth(q)).forEach(b => {
+        const real = b.h !== 5;
+        c.strokeStyle = real ? '#1d4e80' : '#8c8c8c';
+        const walls = b.ring.map((q, i) => [b.ring.at(i - 1), q]).sort((p, q) => at(p[0], 0)[1] + at(p[1], 0)[1] - at(q[0], 0)[1] - at(q[1], 0)[1]);
+        c.fillStyle = real ? '#5b93c9' : '#bdbdbd';
+        walls.forEach(([p, q]) => shape([at(p, 0), at(q, 0), at(q, b.h), at(p, b.h)]));
+        c.fillStyle = real ? '#a9cdf0' : '#dcdcdc';
+        shape(b.ring.map(q => at(q, b.h)));
+    });
+    c.fillStyle = '#111'; c.font = '600 16px sans-serif'; c.fillText(name, 10, 22);
 }
 
 try {
@@ -67,7 +97,7 @@ try {
                     if (cx < 0 || cy < 0 || cx >= layer.extent || cy >= layer.extent) continue; // belongs to the next tile
                     const lon = lonOf(tx + cx / layer.extent);
                     const lat = latOf(ty + cy / layer.extent);
-                    if (inside(lon, lat)) buildings.push({ lon, lat, h: feature.properties.render_height, area: area / 2 * metres * metres });
+                    if (inside(lon, lat)) buildings.push({ lon, lat, h: feature.properties.render_height, area: area / 2 * metres * metres, ring: ring.map(p => [lonOf(tx + p.x / layer.extent), latOf(ty + p.y / layer.extent)]) });
                 }
             }
         }
@@ -75,6 +105,7 @@ try {
     log(`${sizes.length} tiles with buildings, ${failed} failed, average ${Math.round(sizes.reduce((a, b) => a + b, 0) / sizes.length / 1024)} KB, largest ${Math.round(Math.max(...sizes) / 1024)} KB (unpacked)`);
     report('All Singapore', buildings);
     for (const [name, [lon, lat]] of Object.entries(PLACES)) report(name, buildings.filter(b => Math.abs(b.lon - lon) < 0.01 && Math.abs(b.lat - lat) < 0.01));
+    for (const [name, [lon, lat]] of Object.entries(PLACES)) draw(name, buildings.filter(b => Math.abs(b.lon - lon) < 0.005 && Math.abs(b.lat - lat) < 0.004), lon, lat);
     log('done');
 } catch (error) {
     log(`failed: ${error.message}`);
