@@ -430,6 +430,15 @@ option {
 
 /* ---- Next 2 hours ---- */
 
+/* Room between the words and the map */
+#two-hour-summary:not(:empty) {
+    margin-bottom: 12px;
+}
+
+.status:not(:empty) + #two-hour-summary:empty {
+    height: 8px;
+}
+
 .dot-map svg {
     display: block;
     width: 100%;
