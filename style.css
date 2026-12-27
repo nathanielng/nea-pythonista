@@ -1,6 +1,6 @@
 /*
 Singapore Weather Application
-Created using Kiro CLI on 28 Dec 2025
+UI layer added using Kiro CLI, completed on 28 Dec 2025. Reviewed end to end with Claude Opus 5.6 in Dec 2026.
 */
 
 :root {
@@ -142,6 +142,10 @@ footer {
     padding: 20px;
     color: var(--muted);
     font-size: 13px;
+}
+
+footer p + p {
+    margin-top: 10px;
 }
 
 .heading {
