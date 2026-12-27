@@ -267,5 +267,5 @@ const NearMe = (() => {
         if (Store.read('nearMe.place')?.gps) locate();
     }
 
-    return { start, render, useAreas, region, missing, areas: () => areas, place: () => place };
+    return { start, render, useAreas, region, missing, areas: () => areas, place: () => place, AREAS };
 })();
