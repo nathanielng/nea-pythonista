@@ -279,11 +279,12 @@ const isUvNight = () => Time.hour(Date.now()) < 7 || Time.hour(Date.now()) >= 19
 // keep:  how long to reuse a reply.
 // every: for forecasts, how often data.gov.sg says the feed is updated. Once an update is due,
 //        the page asks again every minute.
+// wait:  how long to wait before asking again when NEA has no current forecast, instead of a minute.
 // old:   for readings, the age at which one is marked as old. Rain and temperature normally
 //        arrive 10 to 15 minutes late; PM2.5, PSI and UV are hourly and can be most of an hour late.
 // near:  only needed once there is a place to show it for.
 const FEEDS = {
-    twoHour: { label: '2-hour forecast', path: 'two-hr-forecast', parse: parseTwoHour, keep: 5 * MINUTE, every: 30 * MINUTE },
+    twoHour: { label: '2-hour forecast', path: 'two-hr-forecast', parse: parseTwoHour, keep: 30 * MINUTE, wait: 10 * MINUTE },
     temperature: { label: 'temperature reading', path: 'air-temperature', parse: parseStations, keep: 2 * MINUTE, old: 30 * MINUTE, near: true },
     today: { label: '24-hour forecast', path: 'twenty-four-hr-forecast', parse: parseToday, keep: 15 * MINUTE, every: 6 * HOUR },
     rain: { label: 'rain reading', path: rainPath, parse: parseRain, keep: 2 * MINUTE, old: 30 * MINUTE, near: true },
@@ -303,8 +304,9 @@ const Feeds = {
 
     start() {
         for (const name of Object.keys(FEEDS)) {
-            this.all[name] = { data: null, fetchedAt: 0, error: null, none: false, loading: false, ...Store.read(`nea-weather-v2-${name}`) };
-            this.all[name].checkedAt = this.all[name].fetchedAt;
+            const saved = Store.read(`nea-weather-v2-${name}`);
+            this.all[name] = { data: null, fetchedAt: 0, error: null, none: false, loading: false, ...saved };
+            this.all[name].checkedAt = saved?.checkedAt ?? this.all[name].fetchedAt;
         }
     },
 
@@ -312,11 +314,19 @@ const Feeds = {
     // period it covers, and only for a minute at a time once the next update is due.
     isFresh(name) {
         const { data, fetchedAt, checkedAt, error, none } = this.all[name];
-        const { keep, every } = FEEDS[name];
+        const { keep, every, wait } = FEEDS[name];
         const age = Date.now() - fetchedAt;
+        const ended = this.hasEnded(name);
+        if (wait && !error && (none || ended)) {
+            // Asks once when the period ends, and after that only now and then. The page looks once a
+            // minute, so a little under the wait keeps it from being a minute longer.
+            const sinceCheck = Date.now() - checkedAt;
+            const askedSince = !ended || checkedAt >= new Date(data.end).getTime();
+            return askedSince && sinceCheck >= 0 && sinceCheck < wait - (MINUTE - NEXT_MINUTE);
+        }
         if (none) return Date.now() - checkedAt < NEXT_MINUTE;
         if (!data || error || !(age >= 0 && age < keep)) return false;
-        return age < NEXT_MINUTE || !every || (!this.hasEnded(name) && Date.now() < Date.parse(data.updated) + every);
+        return age < NEXT_MINUTE || !every || (!ended && Date.now() < Date.parse(data.updated) + every);
     },
 
     // For forecasts: the period it covers is over
@@ -325,10 +335,18 @@ const Feeds = {
         return Boolean(data) && Date.now() >= new Date(data.end).getTime();
     },
 
-    // Asks for everything that is needed and due
-    async load({ hasPlace }) {
+    // Asked for so recently that asking again would bring the same
+    justAsked(name) {
+        const { loading, error, checkedAt } = this.all[name];
+        const sinceCheck = Date.now() - checkedAt;
+        return loading || (!error && sinceCheck >= 0 && sinceCheck < CHECK_PAUSE);
+    },
+
+    // Asks for everything that is needed and due. With force, a saved reply doesn't count.
+    async load({ hasPlace, force = false }) {
         const due = Object.keys(FEEDS).filter(name =>
-            !this.all[name].loading && (hasPlace || !FEEDS[name].near) && !FEEDS[name].skip?.() && !this.isFresh(name));
+            !this.all[name].loading && (hasPlace || !FEEDS[name].near) && !FEEDS[name].skip?.()
+            && !(force ? this.justAsked(name) : this.isFresh(name)));
         const replies = await Promise.all(due.map(name => this.fetch(name)));
         if (due.length === 0) return;
         const failed = replies.includes(false);
@@ -338,8 +356,7 @@ const Feeds = {
 
     // Asks for one feed because the user wants to know now. Presses close together share one request.
     async check(name) {
-        const feed = this.all[name];
-        if (feed.loading || (!feed.error && Date.now() - feed.checkedAt < CHECK_PAUSE)) return;
+        if (this.justAsked(name)) return;
         await this.fetch(name);
     },
 
@@ -365,7 +382,14 @@ const Feeds = {
         } catch (error) {
             feed.none = error instanceof NoDataError;
             feed.error = feed.none ? null : error.message;
-            if (feed.none) feed.checkedAt = Date.now();
+            if (feed.none) {
+                feed.checkedAt = Date.now();
+                // Kept, so that reloading the page doesn't ask again before the wait is over
+                if (FEEDS[name].wait) {
+                    const { data, fetchedAt, checkedAt, none } = feed;
+                    Store.write(`nea-weather-v2-${name}`, { data, fetchedAt, checkedAt, none });
+                }
+            }
         }
         feed.loading = false;
         this.onChange(name);
