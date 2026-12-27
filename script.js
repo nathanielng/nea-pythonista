@@ -95,14 +95,18 @@ const Missing = {
     },
 
     start() {
-        const note = make('div', 'footnote');
-        note.id = 'footnote';
-        note.tabIndex = -1;
-        document.querySelector('footer').prepend(note);
+        document.querySelector('footer').prepend(...['footnote', 'haze-note'].map(id => {
+            const note = make('div', 'footnote');
+            note.id = id;
+            note.tabIndex = -1;
+            return note;
+        }));
         // Goes to the footnote without changing the page's address
         document.addEventListener('click', event => {
-            if (!event.target.closest('.missing')) return;
+            const link = event.target.closest('.missing, .mark');
+            if (!link) return;
             event.preventDefault();
+            const note = $(link.hash.slice(1));
             note.focus({ preventScroll: true });
             note.scrollIntoView({ block: 'center' });
         });
@@ -549,6 +553,7 @@ function renderPage() {
     Today.render();
     FourDay.render();
     Missing.render();
+    Haze.render();
     $('refresh').classList.toggle('busy', Object.values(Feeds.all).some(feed => feed.loading));
     Refresh.answer();
 }
