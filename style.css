@@ -15,6 +15,7 @@ UI layer added using Kiro CLI, completed on 28 Dec 2025. Reviewed end to end wit
     --warning: #9a4a00;
     --danger: #b3261e;
     --cloud: #75828e;
+    --shade: 74%;
     --cloud-medium: #566370;
     --cloud-heavy: #2c3844;
     --rain: #2b7cd3;
@@ -38,6 +39,7 @@ UI layer added using Kiro CLI, completed on 28 Dec 2025. Reviewed end to end wit
     --warning: #ffb166;
     --danger: #ff9086;
     --cloud: #85929e;
+    --shade: 82%;
     --cloud-medium: #b4c0cb;
     --cloud-heavy: #eef3f7;
     --rain: #5aa5f0;
@@ -126,6 +128,29 @@ button {
 .i-bolt { fill: var(--sun); stroke: var(--behind, var(--page)); stroke-width: 1.6; paint-order: stroke; }
 .i-haze { stroke: var(--haze); stroke-width: 2.8; }
 .i-wind { stroke: var(--wind); stroke-width: 2.4; }
+
+/* The detailed weather icons: each cloud has a body, a lit top and a shaded base */
+.i-puff, .i-far { --body: var(--cloud); }
+.i-puff.medium, .i-far.medium { --body: var(--cloud-medium); }
+.i-puff.heavy, .i-far.heavy { --body: var(--cloud-heavy); }
+.i-body { fill: var(--body); stroke: var(--behind, var(--page)); stroke-width: 1.4; paint-order: stroke; }
+.i-far { fill: color-mix(in srgb, var(--body) 82%, var(--ink)); }
+.i-shade { fill: color-mix(in srgb, var(--body) var(--shade), #000); }
+.i-light { stroke: color-mix(in srgb, var(--body) 45%, #fff); stroke-width: 1.5; }
+.i-drop { fill: var(--rain); }
+.i-drop.medium { fill: var(--rain-medium); }
+.i-drop.heavy { fill: var(--rain-heavy); }
+.i-glint { stroke: rgb(255 255 255 / 75%); stroke-width: .7; }
+.i-spark { fill: color-mix(in srgb, var(--sun) 40%, #fff); }
+.i-rays { fill: var(--sun); stroke: var(--sun); stroke-width: .8; }
+.i-glow { stroke: color-mix(in srgb, var(--sun) 40%, #fff); stroke-width: 1.2; }
+.i-star { fill: var(--moon); }
+.i-crater { fill: color-mix(in srgb, var(--moon) 72%, #000); }
+.i-wave { stroke-width: 2.4; }
+.i-thin { stroke-width: 1.8; }
+/* Too small to see the finest parts: on the maps and in the lists */
+.i-fine { display: none; }
+.hero .i-fine { display: inline; }
 .i-line { stroke: currentColor; stroke-width: 1.8; }
 .i-cut { stroke: var(--top); stroke-width: 2.2; }
 
@@ -574,11 +599,19 @@ a.mark {
     color: var(--accent);
 }
 
+.map-buttons {
+    display: flex;
+    flex: none;
+    gap: 16px;
+    margin-left: auto;
+}
+
 .map-foot {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 0 12px;
     font-size: 15px;
 }
 

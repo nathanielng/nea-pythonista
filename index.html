@@ -43,7 +43,10 @@
                 <div id="weather-map" class="weather-map hidden"></div>
                 <div class="map-foot">
                     <span id="map-caption" role="status"></span>
-                    <button id="toggle-map" class="text-button">Street map</button>
+                    <div class="map-buttons">
+                        <button id="toggle-icons" class="text-button">Simple icons</button>
+                        <button id="toggle-map" class="text-button">Street map</button>
+                    </div>
                 </div>
                 <div id="groups"></div>
             </div>
@@ -78,8 +81,8 @@
     <div id="toast" class="toast" role="status"></div>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="icons.js"></script>
     <script src="feeds.js"></script>
+    <script src="icons.js"></script>
     <script src="haze.js"></script>
     <script src="nearme.js"></script>
     <script src="script.js"></script>
