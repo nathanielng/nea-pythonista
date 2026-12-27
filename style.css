@@ -524,6 +524,27 @@ a.mark {
     cursor: pointer;
 }
 
+/* Today's sunrise and sunset, which open the sun and moon page */
+.sun-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    color: var(--ink);
+    font-size: 15px;
+    text-decoration: none;
+}
+
+.sun-line .icon {
+    width: 20px;
+    height: 20px;
+}
+
+.sun-line .more {
+    margin-left: auto;
+    color: var(--accent);
+}
+
 /* ---- Next 2 hours ---- */
 
 /* Room between the words and the map */

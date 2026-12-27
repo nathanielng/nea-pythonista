@@ -1,0 +1,222 @@
+/*
+What only sun-moon.html has. Colours, type and the rest of the page are in style.css.
+*/
+
+.bar {
+    justify-content: space-between;
+}
+
+.back {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--accent);
+    font-size: 15px;
+    text-decoration: none;
+}
+
+.back::before {
+    content: '‹';
+    margin-right: 6px;
+    font-size: 22px;
+    line-height: 1;
+}
+
+h1 {
+    flex: none;
+    font-size: 22px;
+    font-weight: 650;
+}
+
+footer a {
+    color: var(--accent);
+}
+
+/* ---- The dial ---- */
+
+.dial {
+    display: block;
+    width: 100%;
+    max-width: 440px;
+    margin: 0 auto;
+}
+
+.dial text {
+    fill: var(--ink);
+    font-size: 13px;
+    font-weight: 600;
+    text-anchor: middle;
+}
+
+.dial .letter {
+    fill: var(--muted);
+    font-size: 15px;
+}
+
+/* An edge keeps a name readable where a line passes behind it */
+.body text {
+    stroke: var(--page);
+    stroke-width: 4;
+    stroke-linejoin: round;
+    paint-order: stroke;
+}
+
+.sky-disc {
+    fill: var(--page);
+    stroke: var(--muted);
+    stroke-width: 1.5;
+}
+
+.ring-line {
+    fill: none;
+    stroke: var(--line);
+    stroke-width: 1.2;
+}
+
+.path {
+    fill: none;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+}
+
+.path.sun { stroke: var(--sun); }
+.path.moon { stroke: var(--moon); stroke-dasharray: 2 6; }
+
+.i-ray { stroke-linecap: round; }
+
+.down > g {
+    opacity: 0.45;
+}
+
+.down text {
+    fill: var(--muted);
+    stroke: var(--top);
+}
+
+/* The moon looks the same in light and dark mode */
+.moon-dark { fill: #46525f; }
+.moon-lit { fill: #fbf0c9; }
+.moon-edge { fill: none; stroke: var(--muted); stroke-width: 1; vector-effect: non-scaling-stroke; }
+
+/* ---- In words ---- */
+
+#now-bodies {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin-top: 6px;
+}
+
+.where h2 {
+    margin-top: 4px;
+    font-size: 15px;
+    font-weight: 400;
+}
+
+/* ---- Today ---- */
+
+.times {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+}
+
+.times thead td {
+    width: 74px;
+}
+
+.times th,
+.times tbody td {
+    padding: 8px 4px;
+    font-size: 15px;
+    text-align: left;
+    vertical-align: top;
+}
+
+.times tbody th {
+    padding-left: 0;
+}
+
+.times thead th {
+    color: var(--muted);
+    font-weight: 600;
+}
+
+.times tbody tr {
+    border-top: 1px solid var(--line);
+}
+
+.times strong {
+    display: block;
+    font-weight: 600;
+}
+
+/* ---- The moon's phase ---- */
+
+#phase .one-line .icon {
+    width: 72px;
+    height: 72px;
+}
+
+.phases {
+    margin-top: 14px;
+    list-style: none;
+}
+
+.phases li {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    gap: 0 12px;
+    align-items: center;
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+    font-size: 15px;
+}
+
+.phases .icon {
+    grid-row: span 2;
+}
+
+.phases .muted {
+    grid-row: 2;
+    grid-column: 2;
+}
+
+.phases .small {
+    grid-row: 1 / span 2;
+    grid-column: 3;
+}
+
+#reading {
+    margin: 0;
+    padding-block: 10px;
+}
+
+/* ---- Wide screens: the dial beside its words, and today beside the phase ---- */
+
+@media (min-width: 960px) {
+    .now > .heading {
+        grid-column: 1 / -1;
+    }
+
+    #now-bodies {
+        grid-template-columns: minmax(0, 1fr);
+        align-self: center;
+        gap: 28px;
+    }
+
+    #today,
+    #phase {
+        grid-row: 2;
+        border: 0;
+    }
+
+    #today {
+        grid-column: 1;
+    }
+
+    #reading {
+        grid-column: 1 / -1;
+        border-top: 1px solid var(--line);
+    }
+}

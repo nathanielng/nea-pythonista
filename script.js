@@ -604,6 +604,7 @@ const Refresh = {
 function renderPage() {
     $('toggle-icons').textContent = Icons.sets.detailed ? 'Simple icons' : 'Detailed icons';
     NearMe.render();
+    SunLine.render();
     TwoHour.render();
     Today.render();
     FourDay.render();

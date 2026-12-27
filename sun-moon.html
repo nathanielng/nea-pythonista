@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <title>Sun and moon, Singapore Weather</title>
+    <link rel="icon" href="icons/tab-32.png" sizes="32x32" type="image/png">
+    <link rel="icon" href="icons/tab.svg" sizes="any" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="icons/home-screen-180.png">
+    <meta name="apple-mobile-web-app-title" content="SG Weather">
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="sun-moon.css">
+</head>
+<body>
+    <main class="page">
+        <section class="now" aria-labelledby="title">
+            <div class="bar">
+                <a class="back" href="index.html">Weather</a>
+                <button id="theme-toggle" class="round" aria-label="Dark mode"></button>
+            </div>
+            <div class="heading">
+                <h1 id="title">Sun and moon</h1>
+                <span id="now-when" class="when"></span>
+            </div>
+            <div id="dial"></div>
+            <div id="now-bodies"></div>
+        </section>
+
+        <section id="today" aria-labelledby="today-title">
+            <div class="heading">
+                <h2 id="today-title">Today</h2>
+                <span id="today-when" class="when"></span>
+            </div>
+            <div id="today-body"></div>
+        </section>
+
+        <section id="phase" aria-labelledby="phase-title">
+            <div class="heading">
+                <h2 id="phase-title">Moon phase</h2>
+            </div>
+            <div id="phase-body"></div>
+        </section>
+
+        <section id="reading" class="help" aria-label="About this page">
+            <details>
+                <summary>How to read the dial</summary>
+                <ul>
+                    <li>It is the sky laid flat like a map: north at the top, east on the right.</li>
+                    <li>The outer circle is the horizon and the middle is straight overhead. The rings in between are 30° and 60° up.</li>
+                    <li>The solid line is the sun’s path and the dashed line is the moon’s, from rising to setting.</li>
+                    <li>A faint sun or moon outside the circle is below the horizon, in that direction.</li>
+                    <li>A direction in degrees goes clockwise from north: 90° is east, 180° is south and 270° is west.</li>
+                    <li>A fist held out at arm’s length covers about 10° of sky.</li>
+                </ul>
+                <p>Never look straight at the sun.</p>
+            </details>
+        </section>
+
+        <footer>
+            <p id="about-place"></p>
+            <p>
+                Worked out on your device with <a href="https://github.com/mourner/suncalc">SunCalc</a>, for a flat horizon.
+                Buildings, hills and clouds can hide the sun or moon near its rising and setting. Times are in Singapore time.
+            </p>
+        </footer>
+    </main>
+
+    <script src="vendor/suncalc.js"></script>
+    <script src="feeds.js"></script>
+    <script src="icons.js"></script>
+    <script src="nearme.js"></script>
+    <script src="sky.js"></script>
+    <script src="sun-moon.js"></script>
+</body>
+</html>
