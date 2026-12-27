@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>3D map trial</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.css">
+<style>body{margin:0;font:13px sans-serif}#map{height:420px}pre{margin:8px;white-space:pre-wrap}</style></head>
+<body><div id="map"></div><pre id="out">starting</pre>
+<script type="module">
+const PLACES = { Tampines: [103.944, 1.3525], 'Toa Payoh': [103.8480, 1.3340], 'Raffles Place': [103.8513, 1.2840], 'Serangoon Gardens': [103.8660, 1.3640], Punggol: [103.9040, 1.4010], Woodlands: [103.7865, 1.4360], Queenstown: [103.8030, 1.2950], 'Jurong East': [103.7420, 1.3330] };
+const out = document.getElementById('out');
+const log = text => { out.textContent += '\n' + text; };
+try {
+    const t0 = performance.now();
+    const gl = await import('https://unpkg.com/maplibre-gl@6.23.1/dist/maplibre-gl.mjs');
+    log(`library ${Math.round(performance.now() - t0)} ms`);
+    const map = new gl.Map({ container: 'map', style: 'https://tiles.openfreemap.org/styles/liberty', center: PLACES.Tampines, zoom: 15.2, pitch: 55, bearing: -20 });
+    map.on('error', e => log('error: ' + (e.error?.message || e)));
+    await new Promise(r => map.once('idle', r));
+    log(`first map ${Math.round(performance.now() - t0)} ms`);
+    const style = map.getStyle();
+    log('sources ' + JSON.stringify(Object.fromEntries(Object.entries(style.sources).map(([k, s]) => [k, s.url || s.type]))));
+    log('building layers ' + JSON.stringify(style.layers.filter(l => l['source-layer'] === 'building').map(l => [l.id, l.type, l.minzoom, l.paint])));
+    const source = style.layers.find(l => l['source-layer'] === 'building').source;
+    for (const [name, center] of Object.entries(PLACES)) {
+        map.jumpTo({ center, zoom: 14.6, pitch: 0, bearing: 0 });
+        await new Promise(r => map.once('idle', r));
+        const heights = new Map();
+        for (const f of map.querySourceFeatures(source, { sourceLayer: 'building' })) heights.set(f.id ?? JSON.stringify(f.geometry.coordinates[0]?.[0]), f.properties);
+        const all = [...heights.values()];
+        const h = all.map(p => p.render_height);
+        const none = h.filter(x => x === undefined || x === null).length;
+        const five = h.filter(x => x === 5).length;
+        const top = Object.entries(h.reduce((a, x) => ({ ...a, [x]: (a[x] || 0) + 1 }), {})).sort((a, b) => b[1] - a[1]).slice(0, 8);
+        log(`${name}: ${all.length} buildings, no height ${none}, exactly 5 m ${five}, over 20 m ${h.filter(x => x > 20).length}, tallest ${Math.max(...h.filter(Number.isFinite))}; most common ${JSON.stringify(top)}`);
+        if (name === 'Tampines') log('fields ' + JSON.stringify([...new Set(all.flatMap(p => Object.keys(p)))]) + ' ' + JSON.stringify(all.slice(0, 2)));
+    }
+    map.jumpTo({ center: PLACES['Raffles Place'], zoom: 15, pitch: 60, bearing: -20 });
+    log('downloads ' + Math.round(performance.getEntriesByType('resource').reduce((a, e) => a + e.transferSize, 0) / 1024) + ' KB seen');
+    log('done');
+} catch (error) { log('failed: ' + error.message); }
+</script></body></html>
