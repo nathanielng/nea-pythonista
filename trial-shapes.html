@@ -58,11 +58,14 @@ try {
     const info = await (await fetch('https://tiles.openfreemap.org/planet')).json();
     log(`map data ${info.tiles[0]}`);
     const Z = 12, N = 2 ** Z, K = 10;                // K: pixels to a unit
-    const W = 372, H = 236;
+    const W = 376, H = 236;
     const canvas = () => { const c = new OffscreenCanvas(W * K, H * K).getContext('2d', { willReadFrequently: true }); c.scale(K, K); return c; };
-    const sea = canvas(), lake = canvas();
+    const sea = canvas(), lake = canvas(), road = canvas(), border = canvas();
+    road.lineWidth = 1.3; border.lineWidth = 0.7;
+    [road, border].forEach(c => { c.lineCap = 'round'; c.lineJoin = 'round'; });
+    const stroke = (c, lines) => lines.forEach(l => { c.beginPath(); l.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](...p)); c.stroke(); });
     const tx = lon => Math.floor((lon + 180) / 360 * N), ty = lat => Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * N);
-    const classes = {}, levels = {}, borders = [], roads = [], places = [];
+    const classes = {}, levels = {}, unused = 0;
     const jobs = [];
     for (let x = tx(103.6); x <= tx(104.1); x++) for (let y = ty(1.48); y <= ty(1.16); y++) jobs.push([x, y]);
     await Promise.all(Array.from({ length: 6 }, async () => {
@@ -86,14 +89,12 @@ try {
             each(layers.boundary, (q, shape) => {
                 const kind = `${q.admin_level}${q.maritime ? ' at sea' : ''}`;
                 levels[kind] = (levels[kind] || 0) + 1;
-                if (q.admin_level > 4 && !q.maritime) shape().forEach(l => borders.push({ level: q.admin_level, line: l }));
+                if ((q.admin_level === 5 || q.admin_level === 6) && !q.maritime) stroke(border, shape());
             });
-            each(layers.transportation, (q, shape) => { if (q.class === 'motorway' && !q.ramp) roads.push(...shape()); });
-            each(layers.place, (q, shape) => { if (['suburb', 'town', 'city', 'village', 'island'].includes(q.class)) places.push(`${q.class} ${q['name:latin'] || q.name} ${shape()[0][0].map(Math.round).join(',')}`); });
+            each(layers.transportation, (q, shape) => { if (q.class === 'motorway' && !q.ramp) stroke(road, shape()); });
         }
     }));
-    log(`water ${JSON.stringify(classes)}; boundaries ${JSON.stringify(levels)}; roads ${roads.length}`);
-    log(`places: ${[...new Set(places)].join('; ')}`);
+    log(`water ${JSON.stringify(classes)}; boundaries ${JSON.stringify(levels)}`);
 
     // Outlines from the pictures, so that the seams between tiles don't matter
     const ours = canvas();
@@ -108,35 +109,39 @@ try {
             .map(r => { const u = r.map(([a, b]) => [a / K, b / K]); const half = Math.floor(u.length / 2); return [...thin(u.slice(0, half + 1), far).slice(0, -1), ...thin(u.slice(half), far)].slice(0, -1); })
             .filter(r => r.length > 2);
     };
-    const land = outline(i => ourPixels[i] > 127 && seaPixels[i] < 128, 0.8, 0.28);
-    const lakes = outline(i => ourPixels[i] > 127 && lakePixels[i] > 127, 2, 0.28);
-    const landPath = path(land, true), lakePath = path(lakes, true);
-    log(`coast ${landPath.length} characters in ${land.length} pieces; reservoirs ${lakePath.length} in ${lakes.length}`);
-
-    const onLand = p => { const i = (Math.floor(p[1] * K) * W * K + Math.floor(p[0] * K)) * 4 + 3; return ourPixels[i] > 127 && seaPixels[i] < 128; };
-    // Stretches beside one that is already drawn are left out: the other carriageway, or the next tile's copy
-    const single = (lines, gap, least) => {
-        const kept = [], taken = new Set();
-        const cell = ([a, b]) => `${Math.round(a / gap)},${Math.round(b / gap)}`;
-        const near = ([a, b]) => [-gap, 0, gap].some(da => [-gap, 0, gap].some(db => taken.has(cell([a + da, b + db]))));
-        const dense = line => line.flatMap((p, i) => { if (!i) return [p]; const q = line[i - 1], n = Math.ceil(Math.hypot(p[0] - q[0], p[1] - q[1]) / 0.4) || 1; return Array.from({ length: n }, (_, k) => [q[0] + (p[0] - q[0]) * (k + 1) / n, q[1] + (p[1] - q[1]) * (k + 1) / n]); });
-        lines.map(dense).sort((a, b) => b.length - a.length).forEach(line => {
-            const runs = [[]];
-            line.forEach(p => { if (onLand(p) && !near(p)) runs.at(-1).push(p); else if (runs.at(-1).length) runs.push([]); });
-            const good = runs.filter(r => r.length > least);
-            kept.push(...good);
-            good.flat().forEach(p => taken.add(cell(p)));
-        });
-        return kept;
-    };
-    const roadPath = path(single(roads, 0.7, 5).map(l => thin(l, 0.35)), false);
-    log(`expressways ${roadPath.length}`);
-    const byLevel = Object.groupBy(borders, b => b.level);
-    const borderPaths = Object.fromEntries(Object.entries(byLevel).map(([level, list]) => [level, path(single(list.map(b => b.line), 0.5, 4).map(l => thin(l, 0.35)), false)]));
-    log(`borders ${JSON.stringify(Object.fromEntries(Object.entries(borderPaths).map(([k, v]) => [k, v.length])))}`);
-    const colours = ['#c04040', '#3060c0', '#309040', '#a040a0', '#808080'];
-    document.getElementById('picture').innerHTML = `<svg viewBox="0 0 ${W} ${H}"><g transform="scale(0.1)" fill="none"><path d="${landPath}" fill="#f1eee6" stroke="#9aa6b0" stroke-width="5"/><path d="${lakePath}" fill="#8fc0e8"/><path d="${roadPath}" stroke="#d9a441" stroke-width="6"/>${Object.values(borderPaths).map((d, i) => `<path d="${d}" stroke="${colours[i]}" stroke-width="4"/>`).join('')}</g></svg>`;
-    log(`LAND ${landPath}\nLAKES ${lakePath}\nROADS ${roadPath}\ndone`);
+    const [roadPixels, borderPixels] = [road, border].map(alpha);
+    // Thin arms of water and small ponds go: what is left when the edge is eaten away and grown back
+    const opened = (() => {
+        const n = W * K, m = H * K, by = 6;
+        let now = new Uint8Array(n * m);
+        for (let i = 0; i < now.length; i++) now[i] = lakePixels[i * 4 + 3] > 127 ? 1 : 0;
+        const pass = (from, want, step, count, stride) => {
+            const to = new Uint8Array(from.length);
+            for (let line = 0; line < count; line++) {
+                let run = 0;
+                const start = line * stride, len = from.length / count;
+                const last = new Int32Array(len).fill(-1e6);
+                let seen = -1e6;
+                for (let k = 0; k < len; k++) { if (from[start + k * step] === want) seen = k; last[k] = seen; }
+                seen = 1e6;
+                for (let k = len - 1; k >= 0; k--) { const i = start + k * step; if (from[i] === want) seen = k; to[i] = (k - last[k] <= by || seen - k <= by) ? want : 1 - want; }
+            }
+            return to;
+        };
+        const both = (g, want) => pass(pass(g, want, 1, m, n), want, n, n, 1);
+        now = both(both(now, 0), 1);
+        return now;
+    })();
+    const mine = i => ourPixels[i] > 127 && seaPixels[i] < 128;
+    const middle = r => r.reduce((a, q) => a + q[1], 0) / r.length;
+    const land = outline(mine, 0.8, 0.28).filter(r => middle(r) < 219);
+    const lakes = outline(i => mine(i) && opened[(i - 3) / 4], 5, 0.3).filter(r => middle(r) < 219);
+    const roads = outline(i => mine(i) && roadPixels[i] > 127, 3, 0.25);
+    const borders = outline(i => mine(i) && borderPixels[i] > 127, 1.5, 0.22);
+    const [landPath, lakePath, roadPath, borderPath] = [land, lakes, roads, borders].map(l => path(l, true));
+    log(`coast ${landPath.length} characters in ${land.length} pieces; reservoirs ${lakePath.length} in ${lakes.length}; expressways ${roadPath.length} in ${roads.length}; borders ${borderPath.length} in ${borders.length}`);
+    document.getElementById('picture').innerHTML = `<svg viewBox="0 4 ${W} 222"><g transform="scale(0.1)" fill-rule="evenodd"><path d="${landPath}" fill="#f1eee6" stroke="#9aa6b0" stroke-width="5"/><path d="${lakePath}" fill="#8fc0e8"/><path d="${borderPath}" fill="#c4beb0"/><path d="${roadPath}" fill="#e3b04b"/></g></svg>`;
+    log(`LAND ${landPath}\nLAKES ${lakePath}\nROADS ${roadPath}\nBORDERS ${borderPath}\ndone`);
 } catch (error) {
     log(`failed: ${error.message} ${error.stack}`);
 }
