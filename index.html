@@ -44,13 +44,16 @@
                     <p class="map-credit">© <a href="https://openmaptiles.org">OpenMapTiles</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors</p>
                 </div>
                 <div id="weather-map" class="weather-map hidden"></div>
+                <div id="building-map" class="building-map hidden"></div>
                 <div class="map-foot">
                     <span id="map-caption" role="status"></span>
                     <div class="map-buttons">
                         <button id="toggle-icons" class="text-button">Simple icons</button>
                         <button id="toggle-map" class="text-button">Street map</button>
+                        <button id="toggle-3d" class="text-button">3D buildings</button>
                     </div>
                 </div>
+                <p id="map-note" class="small"></p>
                 <div id="groups"></div>
             </div>
         </section>
@@ -89,6 +92,7 @@
     <script src="haze.js"></script>
     <script src="nearme.js"></script>
     <script src="island.js"></script>
+    <script src="buildings.js"></script>
     <script src="script.js"></script>
 </body>
 </html>
