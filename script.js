@@ -186,7 +186,7 @@ const TwoHour = {
             data && make('p', 'muted', `The last one ended ${Time.clock(data.end)}. ${error || (loading && !this.askedAgain ? 'Checking for a newer one…' : 'NEA hasn’t sent a newer one.')}`),
             make('p', 'small', error ? `${checkedAt ? `Last reached ${checked}. ` : ''}Trying again every minute.`
                 : this.askedAgain && !loading ? `Checked again ${checked}. Still nothing ${data ? 'newer ' : ''}from NEA.`
-                    : `Checked ${checked}, and again every minute.`),
+                    : `Checked ${checked}, and again every ${FEEDS.twoHour.wait / MINUTE} minutes.`),
             make('div', 'actions', [check, data && old])
         ].filter(Boolean));
     },
@@ -535,7 +535,7 @@ const Refresh = {
 
     press() {
         this.asked = true;
-        refreshPage();
+        refreshPage({ force: true });
         this.answer();
     },
 
@@ -567,11 +567,12 @@ function renderPage() {
     Refresh.answer();
 }
 
-// Draws the page again, since what is current depends on the time, and asks for what is due
-function refreshPage() {
+// Draws the page again, since what is current depends on the time, and asks for what is due, or for
+// everything if the user pressed Refresh
+function refreshPage({ force = false } = {}) {
     if (document.hidden) return;
     renderPage();
-    Feeds.load({ hasPlace: Boolean(NearMe.place()) });
+    Feeds.load({ hasPlace: Boolean(NearMe.place()), force });
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -597,6 +598,6 @@ document.addEventListener('DOMContentLoaded', () => {
     refreshPage();
 
     // Keep an open page up to date, and check at once when the user comes back to it
-    setInterval(refreshPage, MINUTE);
-    document.addEventListener('visibilitychange', refreshPage);
+    setInterval(() => refreshPage(), MINUTE);
+    document.addEventListener('visibilitychange', () => refreshPage());
 });
