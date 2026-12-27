@@ -188,8 +188,8 @@ function parseFourDay(data) {
     return { updated: record.updatedTimestamp, end: new Date(days.at(-1).date).getTime() + 24 * HOUR, days };
 }
 
-// Rainfall and air temperature. Stations without a value are left out, so
-// the nearest station that does have one is used instead.
+// Air temperature. Stations without a value are left out, so the nearest
+// station that does have one is used instead.
 function parseStations(data) {
     const reading = latest(data.readings, r => r.timestamp);
     const values = new Map((reading?.data || []).map(d => [d.stationId, d.value]));
@@ -203,6 +203,46 @@ function parseStations(data) {
         }))
     };
 }
+
+// Each rain reading is the total for 5 minutes, in steps of 0.2 mm, so one gauge often reads 0 while
+// light rain is falling. This adds up the last half hour. If a reading is missing, it adds up only
+// the ones since then, and minutes says how long that is.
+const RAIN_STEP = 5;
+const RAIN_MINUTES = 30;
+
+function parseRain(data) {
+    const readings = data.readings.map(r => ({
+        time: Date.parse(r.timestamp),
+        values: new Map(r.data.map(d => [d.stationId, d.value]))
+    }));
+    const byTime = new Map(readings.map(r => [r.time, r.values]));
+    const last = latest(data.readings, r => r.timestamp)?.timestamp;
+    return {
+        time: last,
+        places: data.stations.map(s => {
+            let value = 0;
+            let minutes = 0;
+            while (minutes < RAIN_MINUTES) {
+                const amount = byTime.get(Date.parse(last) - minutes * MINUTE)?.get(s.id);
+                if (!isNumber(amount)) break;
+                value += amount;
+                minutes += RAIN_STEP;
+            }
+            return {
+                name: s.name === s.id ? `Station ${s.id}` : s.name,
+                lat: s.location.latitude,
+                lon: s.location.longitude,
+                value: Math.round(value * 10) / 10,
+                minutes
+            };
+        }).filter(p => p.minutes > 0)
+    };
+}
+
+// Asking for a day brings its latest two hours of readings in one reply. Just after midnight the
+// day has too few, or none, so then it is only the latest reading.
+const rainPath = () => (Time.day(Date.now() - 45 * MINUTE) === Time.day(Date.now())
+    ? `rainfall?date=${new Date(Date.now() + 8 * HOUR).toISOString().slice(0, 10)}` : 'rainfall');
 
 const regionName = name => `${name[0].toUpperCase()}${name.slice(1)}`;
 
@@ -246,7 +286,7 @@ const FEEDS = {
     twoHour: { label: '2-hour forecast', path: 'two-hr-forecast', parse: parseTwoHour, keep: 5 * MINUTE, every: 30 * MINUTE },
     temperature: { label: 'temperature reading', path: 'air-temperature', parse: parseStations, keep: 2 * MINUTE, old: 30 * MINUTE, near: true },
     today: { label: '24-hour forecast', path: 'twenty-four-hr-forecast', parse: parseToday, keep: 15 * MINUTE, every: 6 * HOUR },
-    rain: { label: 'rain reading', path: 'rainfall', parse: parseStations, keep: 2 * MINUTE, old: 30 * MINUTE, near: true },
+    rain: { label: 'rain reading', path: rainPath, parse: parseRain, keep: 2 * MINUTE, old: 30 * MINUTE, near: true },
     pm25: { label: 'PM2.5 reading', path: 'pm25', parse: data => parseRegions(data, 'pm25_one_hourly'), keep: 10 * MINUTE, old: 2 * HOUR, near: true },
     psi: { label: 'PSI reading', path: 'psi', parse: data => parseRegions(data, 'psi_twenty_four_hourly'), keep: 10 * MINUTE, old: 3 * HOUR, near: true },
     uv: { label: 'UV reading', path: 'uv', parse: parseUv, keep: 10 * MINUTE, old: 3 * HOUR, near: true, skip: isUvNight },
@@ -308,7 +348,8 @@ const Feeds = {
         feed.loading = true;
         this.onChange(name);
         try {
-            const reply = await dataGov.get(API + FEEDS[name].path, Object.keys(FEEDS).indexOf(name));
+            const { path } = FEEDS[name];
+            const reply = await dataGov.get(API + (typeof path === 'function' ? path() : path), Object.keys(FEEDS).indexOf(name));
             try {
                 if (reply.code) throw new Error(`code ${reply.code}: ${reply.errorMsg}`);
                 feed.data = FEEDS[name].parse(reply.data);

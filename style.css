@@ -399,6 +399,11 @@ option {
     color: var(--muted);
 }
 
+.reading .alert {
+    color: var(--rain-medium);
+    font-weight: 600;
+}
+
 .reading .value {
     font-size: 22px;
     font-weight: 600;

@@ -37,6 +37,10 @@ const NearMe = (() => {
         ['Woodlands', 1.432, 103.786528], ['Yishun', 1.418, 103.839]
     ].map(([name, lat, lon]) => ({ name, lat, lon }));
 
+    // How far to look for rain when the nearest gauge has none. Almost every gauge has another within
+    // 3 km, so 5 km takes in the few around the user, and a shower that far off can soon reach them.
+    const RAIN_NEARBY_KM = 5;
+
     let areas = [];         // forecast areas, for the picker
     let place = null;       // { name, lat, lon, gps }
     let message = '';       // about the location, shown under the picker
@@ -118,6 +122,13 @@ const NearMe = (() => {
         return found && { ...found, time: data.time, old: Date.now() - new Date(data.time) > FEEDS[name].old };
     }
 
+    // A gauge without rain doesn't mean that it is dry all around
+    function rainNearby() {
+        const wet = Feeds.all.rain.data.places.filter(p => p.value > 0);
+        const found = nearest(wet, place);
+        return found && found.km <= RAIN_NEARBY_KM ? found : null;
+    }
+
     // Why a reading can't be shown, or null if it can, isn't wanted now or is still loading
     function missing(name) {
         if (!place || (name === 'uv' && isUvNight())) return null;
@@ -177,9 +188,10 @@ const NearMe = (() => {
         const node = make('div', `reading${!shown || shown.old ? ' faint' : ''}`, [
             make('dt', '', title),
             make('dd', 'value', shown ? shown.value : '–'),
+            shown?.alert && make('dd', 'alert', shown.alert),
             shown?.note && make('dd', '', shown.note),
             !shown && make('dd', 'small', inPlaceOf(name)),
-            shown?.old && make('dd', 'small', `Old reading: ${Time.clock(shown.time)}`),
+            shown?.old && make('dd', 'small', shown.timed ? 'Old reading' : `Old reading: ${Time.clock(shown.time)}`),
             shown && error && make('dd', 'small', 'Couldn’t update')
         ]);
         node.id = `now-${name}`;
@@ -188,13 +200,15 @@ const NearMe = (() => {
 
     function readings() {
         const rain = readingOf('rain');
+        const nearby = rain && rain.value === 0 && rainNearby();
         const pm25 = readingOf('pm25');
         const psi = readingOf('psi');
         const uv = Feeds.all.uv.data;
         const list = make('dl', 'readings', [
             reading('rain', 'Rain', rain && {
-                value: rain.value > 0 ? `${rain.value} mm` : 'None',
-                note: 'Last 5 minutes', time: rain.time, old: rain.old
+                value: `${rain.value} mm`,
+                alert: nearby && `Rain ${nearby.km.toFixed(1)} km away`,
+                note: `${rain.minutes || 5} min to ${Time.clock(rain.time)}`, timed: true, time: rain.time, old: rain.old
             }),
             reading('pm25', 'PM2.5 now', pm25 && {
                 value: String(pm25.value), note: `${band(PM25_BANDS, pm25.value)}, µg/m³`,
@@ -205,7 +219,7 @@ const NearMe = (() => {
                 time: psi.time, old: psi.old
             }),
             reading('uv', 'UV index', isUvNight()
-                ? { value: 'None', note: 'Night' }
+                ? { value: 'Night', note: 'Measured from 7 am' }
                 : uv && uv.value !== null && {
                     value: String(uv.value), note: band(UV_BANDS, uv.value),
                     time: uv.time, old: Date.now() - new Date(uv.time) > FEEDS.uv.old
@@ -222,6 +236,7 @@ const NearMe = (() => {
                 station('Temperature', 'temperature'), station('Rain', 'rain'), region('PM2.5', pm25), region('PSI', psi),
                 make('li', '', `UV: Changi, for all Singapore, 7 am to 7 pm${uv?.time && !isUvNight() ? `, ${Time.clock(uv.time)}` : ''}`)
             ]),
+            make('p', '', `Rain is what the nearest gauge collected in ${rain?.minutes || 30} minutes. Gauges count in steps of 0.2 mm, so 0 mm can still be a drizzle. If yours has none, the page looks for rain at gauges within ${RAIN_NEARBY_KM} km.`),
             make('p', '', 'PM2.5 is the haze in the last hour, so use it for going out now. PSI is an average over 24 hours, so it is slower to show a change.')
         ]);
         help.open = helpOpen;
