@@ -88,7 +88,7 @@ const Haze = (() => {
                 line('Healthy people', now.healthy),
                 line(`Vulnerable people, such as the ${VULNERABLE}`, now.vulnerable)
             ]),
-            now.mask && make('p', '', ['A mask means an N95 or equivalent. The elderly, pregnant women, and people with severe lung or heart problems who have difficulty breathing should ask their doctor before using one.', mark()]),
+            now.mask && make('p', '', ['A mask means an N95 or equivalent. The elderly, pregnant women, and people with severe lung or heart problems who have difficulty breathing should ask their doctor before using one. Women in the 2nd and 3rd trimesters of pregnancy should not use one for long. Anyone who feels discomfort should take a break from it.', mark()]),
             next && make('h3', '', 'Tomorrow'),
             next && make('p', '', [
                 'Go by the PSI forecast, on ', link('NEA’s haze page', 'https://www.haze.gov.sg/'),

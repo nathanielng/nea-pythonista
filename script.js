@@ -305,7 +305,7 @@ const DotMap = {
                 return;
             }
             const icon = svg('svg', { x: a.x - a.size / 2, y: a.y - a.size / 2, width: a.size, height: a.size, viewBox: '0 0 24 24', class: 'spot', 'data-area': a.name });
-            icon.innerHTML = Icons.shapes[weatherKind(a.text).icon];
+            icon.innerHTML = Icons.shape(weatherKind(a.text).icon);
             map.append(icon);
         });
         return map;
@@ -379,7 +379,7 @@ const StreetMap = {
         // Drawing the same markers again would close a popup that is open
         const place = NearMe.place();
         const whole = this.map.getZoom() <= this.WHOLE;
-        const state = JSON.stringify([areas, place, whole]);
+        const state = JSON.stringify([areas, place, whole, Icons.sets.detailed]);
         if (state === this.drawnFor) return;
         this.drawnFor = state;
         const opened = Object.keys(this.markers).find(name => this.markers[name].isPopupOpen());
@@ -548,6 +548,7 @@ const Refresh = {
 // ---- The page as a whole ----
 
 function renderPage() {
+    $('toggle-icons').textContent = Icons.sets.detailed ? 'Simple icons' : 'Detailed icons';
     NearMe.render();
     TwoHour.render();
     Today.render();
@@ -573,6 +574,10 @@ document.addEventListener('DOMContentLoaded', () => {
     TwoHour.start();
     $('refresh').append(Icons.draw('refresh'));
     $('refresh').addEventListener('click', () => Refresh.press());
+    $('toggle-icons').addEventListener('click', () => {
+        Icons.sets.toggle();
+        renderPage();
+    });
     $('toggle-map').addEventListener('click', () => StreetMap.toggle());
     Feeds.onChange = name => {
         // The first list of areas can bring back the saved area, which needs readings
