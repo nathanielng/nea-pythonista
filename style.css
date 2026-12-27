@@ -494,11 +494,41 @@ option {
     stroke-width: 1.8;
 }
 
-.weather-map {
+.weather-map,
+.building-map {
     height: 340px;
     border-radius: 10px;
     /* Keeps Leaflet's own layers under the rest of the page */
     isolation: isolate;
+}
+
+.building-map {
+    height: 400px;
+    overflow: hidden;
+}
+
+.building-map .maplibregl-popup {
+    font: inherit;
+    font-size: 13px;
+}
+
+.building-map .maplibregl-popup-content {
+    background: var(--page);
+    color: var(--ink);
+}
+
+[data-theme="dark"] .building-map .maplibregl-ctrl-group,
+[data-theme="dark"] .building-map .maplibregl-ctrl-attrib {
+    filter: invert(0.9);
+}
+
+.here {
+    width: 20px;
+    height: 20px;
+    border: 3px solid #ffffff;
+    border-radius: 50%;
+    background: #d92d20;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 40%);
 }
 
 .weather-map .leaflet-popup-content-wrapper,
@@ -523,6 +553,14 @@ option {
 
 .map-foot button {
     flex: none;
+}
+
+.map-foot span {
+    flex: 1;
+}
+
+#map-note:not(:empty) {
+    padding-bottom: 10px;
 }
 
 .group {

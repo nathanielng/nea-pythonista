@@ -158,12 +158,12 @@ const TwoHour = {
             return all;
         }, {})).sort(([a, x], [b, y]) => weatherKind(a).rank - weatherKind(b).rank || y.length - x.length);
 
-        StreetMap.render(areas);
+        Maps.render(areas);
         const onDots = areas.length > 0 ? areas : NearMe.areas().map(a => ({ ...a, text: '' }));
         const marked = this.selected || NearMe.place()?.name;
         put('dot-map', [DotMap.draw(onDots, marked)]);
         const shown = onDots.find(a => a.name === marked);
-        $('map-caption').textContent = StreetMap.problem
+        $('map-caption').textContent = Maps.message
             || (shown ? [shown.name, shown.text && sentence(shown.text)].filter(Boolean).join(': ')
                 : areas.length > 0 ? 'Tap an icon to see the area.' : '');
         put('groups', groups.map(([text, list]) => this.group(text, list, groups.length === 1)));
@@ -210,7 +210,7 @@ const TwoHour = {
     select(name) {
         this.selected = name;
         this.render();
-        StreetMap.show(name);
+        Maps.show(name);
     },
 
     start() {
@@ -308,38 +308,75 @@ const DotMap = {
     }
 };
 
+// Which of the three maps is shown: the street map, the one with 3D buildings, or the simple one
+const Maps = {
+    view: 'street',
+    message: '',         // why the map that was asked for isn't there, or that it is on its way
+
+    render(areas) {
+        if (this.view === 'street' && !StreetMap.map && !StreetMap.create()) {
+            this.view = 'simple';
+            this.message = 'The street map couldn’t load, so this is the simple one.';
+        }
+        const { view } = this;
+        $('weather-map').classList.toggle('hidden', view !== 'street');
+        $('building-map').classList.toggle('hidden', view !== '3d');
+        $('dot-map').classList.toggle('hidden', view !== 'simple');
+        $('toggle-map').textContent = view === 'simple' ? 'Street map' : 'Simple map';
+        $('toggle-3d').textContent = view === '3d' ? 'Street map' : '3D buildings';
+        $('map-note').textContent = view === '3d' && !this.message
+            ? 'Tap a building for its height. Flat grey ones have no height in OpenStreetMap.' : '';
+        if (view === 'street') StreetMap.update(areas);
+        if (view === '3d') Buildings.update(areas);
+    },
+
+    go(view, message = '') {
+        this.view = view;
+        this.message = message;
+        TwoHour.render();
+        if (view === 'street') StreetMap.map?.invalidateSize();
+    },
+
+    async go3d() {
+        if (!Buildings.supported()) {
+            this.go(this.view, 'This browser can’t draw the 3D map.');
+            return;
+        }
+        this.go('3d', 'Loading the 3D map…');
+        try {
+            await Buildings.open(NearMe.place());
+            if (this.view === '3d') this.go('3d');
+        } catch (error) {
+            console.error('3D map failed:', error);
+            Buildings.close();
+            if (this.view === '3d') this.go('street', 'The 3D map couldn’t load, so this is the street map.');
+        }
+    },
+
+    show(name) {
+        if (this.view === 'street') StreetMap.show(name);
+        if (this.view === '3d') Buildings.show(NearMe.areas().find(a => a.name === name));
+    },
+
+    start() {
+        $('toggle-map').addEventListener('click', () => this.go(this.view === 'simple' ? 'street' : 'simple'));
+        $('toggle-3d').addEventListener('click', () => (this.view === '3d' ? this.go('street') : this.go3d()));
+    }
+};
+
 // The street map, from Leaflet and OpenStreetMap. It opens on the whole island.
 const StreetMap = {
     ISLAND: [[1.2, 103.6], [1.475, 104.06]],
     WHOLE: 10,           // up to this zoom the island is small, and so are the icons
 
-    open: true,          // whether it is shown, and not the simple map
-    problem: '',         // why it can't be shown
     map: null,
     markers: {},
     me: null,
     drawnFor: '',
 
-    render(areas) {
-        if (this.open && !this.map) this.create();
-        $('weather-map').classList.toggle('hidden', !this.open);
-        $('dot-map').classList.toggle('hidden', this.open);
-        $('toggle-map').textContent = this.open ? 'Simple map' : 'Street map';
-        if (this.open) this.update(areas);
-    },
-
-    toggle() {
-        this.open = !this.open;
-        this.problem = '';
-        TwoHour.render();
-        this.map?.invalidateSize();
-    },
-
+    // Whether there is a map now
     create() {
-        if (typeof L === 'undefined') {
-            this.fail();
-            return;
-        }
+        if (typeof L === 'undefined') return false;
         $('weather-map').classList.remove('hidden');
         // One finger or the wheel scrolls the page. Two fingers or the buttons move the map.
         this.map = L.map('weather-map', { dragging: !this.touch(), scrollWheelZoom: false }).fitBounds(this.ISLAND);
@@ -351,16 +388,15 @@ const StreetMap = {
             if (loaded) return;
             // Every part of the map has failed. Leaflet has to finish this event before the map can go.
             setTimeout(() => {
-                this.fail();
-                TwoHour.render();
+                this.remove();
+                if (Maps.view === 'street') Maps.go('simple', 'The street map couldn’t load, so this is the simple one.');
             });
         }).addTo(this.map);
         this.map.on('zoomend', () => TwoHour.render());
+        return true;
     },
 
-    fail() {
-        this.problem = 'The street map couldn’t load, so this is the simple one.';
-        this.open = false;
+    remove() {
         this.map?.remove();
         this.map = null;
         this.markers = {};
@@ -398,7 +434,7 @@ const StreetMap = {
     },
 
     show(name) {
-        if (!this.open || !this.markers[name]) return;
+        if (!this.markers[name]) return;
         this.map.setView(this.markers[name].getLatLng(), 13);
         this.markers[name].openPopup();
     }
@@ -510,8 +546,12 @@ const Theme = {
             this.choice = !(this.choice ?? this.device.matches);
             Store.write('darkMode', this.choice);
             this.render();
+            TwoHour.render();
         });
-        this.device.addEventListener('change', () => this.render());
+        this.device.addEventListener('change', () => {
+            this.render();
+            TwoHour.render();
+        });
     }
 };
 
@@ -568,7 +608,7 @@ document.addEventListener('DOMContentLoaded', () => {
     TwoHour.start();
     $('refresh').append(Icons.draw('refresh'));
     $('refresh').addEventListener('click', () => Refresh.press());
-    $('toggle-map').addEventListener('click', () => StreetMap.toggle());
+    Maps.start();
     Feeds.onChange = name => {
         // The first list of areas can bring back the saved area, which needs readings
         const hadPlace = Boolean(NearMe.place());
