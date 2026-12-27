@@ -12,9 +12,16 @@ const REQUEST_TIMEOUT = 15 * 1000;
 const RATE_LIMIT = 6;
 const RATE_LIMIT_PAUSE = 10.5 * 1000;
 const CHECK_PAUSE = 10 * 1000;
+// The page looks for what is due once a minute. A little under that, or a reply that took a moment
+// to arrive would put off the next request to the minute after.
+const NEXT_MINUTE = 50 * 1000;
 
 // An error whose message can be shown on the page as it is
 class ForecastError extends Error {}
+
+// data.gov.sg works, but NEA has given it nothing for this feed. Its reply is a 404 with this code.
+class NoDataError extends Error {}
+const NO_DATA = 17;
 
 // Every request to data.gov.sg goes through here, so that the page as a whole stays within the
 // rate limit. A request over the limit waits for its turn instead of being refused.
@@ -75,12 +82,15 @@ class DataGov {
                 this.pausedUntil = Date.now() + RATE_LIMIT_PAUSE;
                 throw new ForecastError('data.gov.sg is limiting requests right now.');
             }
+            if (response.status === 404 && (await response.json().catch(() => null))?.code === NO_DATA) {
+                throw new NoDataError();
+            }
             if (!response.ok) {
                 throw new ForecastError(`data.gov.sg returned an error (${response.status}).`);
             }
             return await response.json();
         } catch (error) {
-            if (error instanceof ForecastError) throw error;
+            if (error instanceof ForecastError || error instanceof NoDataError) throw error;
             console.error('Request failed:', error);
             if (error instanceof SyntaxError) {
                 throw new ForecastError('data.gov.sg sent a reply that this page couldn’t read.');
@@ -233,37 +243,40 @@ const isUvNight = () => Time.hour(Date.now()) < 7 || Time.hour(Date.now()) >= 19
 //        arrive 10 to 15 minutes late; PM2.5, PSI and UV are hourly and can be most of an hour late.
 // near:  only needed once there is a place to show it for.
 const FEEDS = {
-    twoHour: { path: 'two-hr-forecast', parse: parseTwoHour, keep: 5 * MINUTE, every: 30 * MINUTE },
-    temperature: { path: 'air-temperature', parse: parseStations, keep: 2 * MINUTE, old: 30 * MINUTE, near: true },
-    today: { path: 'twenty-four-hr-forecast', parse: parseToday, keep: 15 * MINUTE, every: 6 * HOUR },
-    rain: { path: 'rainfall', parse: parseStations, keep: 2 * MINUTE, old: 30 * MINUTE, near: true },
-    pm25: { path: 'pm25', parse: data => parseRegions(data, 'pm25_one_hourly'), keep: 10 * MINUTE, old: 2 * HOUR, near: true },
-    psi: { path: 'psi', parse: data => parseRegions(data, 'psi_twenty_four_hourly'), keep: 10 * MINUTE, old: 3 * HOUR, near: true },
-    uv: { path: 'uv', parse: parseUv, keep: 10 * MINUTE, old: 3 * HOUR, near: true, skip: isUvNight },
-    fourDay: { path: 'four-day-outlook', parse: parseFourDay, keep: 15 * MINUTE, every: 12 * HOUR }
+    twoHour: { label: '2-hour forecast', path: 'two-hr-forecast', parse: parseTwoHour, keep: 5 * MINUTE, every: 30 * MINUTE },
+    temperature: { label: 'temperature reading', path: 'air-temperature', parse: parseStations, keep: 2 * MINUTE, old: 30 * MINUTE, near: true },
+    today: { label: '24-hour forecast', path: 'twenty-four-hr-forecast', parse: parseToday, keep: 15 * MINUTE, every: 6 * HOUR },
+    rain: { label: 'rain reading', path: 'rainfall', parse: parseStations, keep: 2 * MINUTE, old: 30 * MINUTE, near: true },
+    pm25: { label: 'PM2.5 reading', path: 'pm25', parse: data => parseRegions(data, 'pm25_one_hourly'), keep: 10 * MINUTE, old: 2 * HOUR, near: true },
+    psi: { label: 'PSI reading', path: 'psi', parse: data => parseRegions(data, 'psi_twenty_four_hourly'), keep: 10 * MINUTE, old: 3 * HOUR, near: true },
+    uv: { label: 'UV reading', path: 'uv', parse: parseUv, keep: 10 * MINUTE, old: 3 * HOUR, near: true, skip: isUvNight },
+    fourDay: { label: '4-day outlook', path: 'four-day-outlook', parse: parseFourDay, keep: 15 * MINUTE, every: 12 * HOUR }
 };
 
 const dataGov = new DataGov();
 
 const Feeds = {
-    all: {},             // per feed: { data, fetchedAt, error, loading }
+    // Per feed: { data, fetchedAt, checkedAt, error, none, loading }. none: NEA has nothing for it.
+    all: {},
     onChange: () => {},  // called with the name of a feed after it changes
     retried: false,      // one quick retry after a failure, then once a minute
 
     start() {
         for (const name of Object.keys(FEEDS)) {
-            this.all[name] = { data: null, fetchedAt: 0, error: null, loading: false, ...Store.read(`nea-weather-v2-${name}`) };
+            this.all[name] = { data: null, fetchedAt: 0, error: null, none: false, loading: false, ...Store.read(`nea-weather-v2-${name}`) };
+            this.all[name].checkedAt = this.all[name].fetchedAt;
         }
     },
 
     // A saved reply stands in for a request only for a short time, never past the end of the
     // period it covers, and only for a minute at a time once the next update is due.
     isFresh(name) {
-        const { data, fetchedAt, error } = this.all[name];
+        const { data, fetchedAt, checkedAt, error, none } = this.all[name];
         const { keep, every } = FEEDS[name];
         const age = Date.now() - fetchedAt;
+        if (none) return Date.now() - checkedAt < NEXT_MINUTE;
         if (!data || error || !(age >= 0 && age < keep)) return false;
-        return age < MINUTE || !every || (!this.hasEnded(name) && Date.now() < Date.parse(data.updated) + every);
+        return age < NEXT_MINUTE || !every || (!this.hasEnded(name) && Date.now() < Date.parse(data.updated) + every);
     },
 
     // For forecasts: the period it covers is over
@@ -286,7 +299,7 @@ const Feeds = {
     // Asks for one feed because the user wants to know now. Presses close together share one request.
     async check(name) {
         const feed = this.all[name];
-        if (feed.loading || (!feed.error && Date.now() - feed.fetchedAt < CHECK_PAUSE)) return;
+        if (feed.loading || (!feed.error && Date.now() - feed.checkedAt < CHECK_PAUSE)) return;
         await this.fetch(name);
     },
 
@@ -304,10 +317,14 @@ const Feeds = {
                 throw new ForecastError('data.gov.sg sent data that this page couldn’t read.');
             }
             feed.fetchedAt = Date.now();
+            feed.checkedAt = feed.fetchedAt;
             feed.error = null;
+            feed.none = false;
             Store.write(`nea-weather-v2-${name}`, { data: feed.data, fetchedAt: feed.fetchedAt });
         } catch (error) {
-            feed.error = error.message;
+            feed.none = error instanceof NoDataError;
+            feed.error = feed.none ? null : error.message;
+            if (feed.none) feed.checkedAt = Date.now();
         }
         feed.loading = false;
         this.onChange(name);
