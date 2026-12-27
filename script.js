@@ -55,24 +55,79 @@ const range = (values, unit) => (isNumber(values?.low) && isNumber(values?.high)
 const windText = wind => (wind?.speed ? `Wind ${[wind.direction, range(wind.speed, ' km/h')].filter(Boolean).join(' ')}` : '');
 const humidityText = humidity => (range(humidity, '%') ? `Humidity ${range(humidity, '%')}` : '');
 
+// ---- What can't be shown: "Not available*" in its place, and why in a footnote ----
+
+const Missing = {
+    NONE: 'none', // NEA has nothing for the feed, which isn't a fault
+
+    // Why there is nothing to show from a feed, or null if there is, or while it is still loading
+    reason(name, shown = Feeds.all[name].data) {
+        const { data, error, none } = Feeds.all[name];
+        return shown ? null : error || (none || data ? this.NONE : null);
+    },
+
+    link() {
+        const link = make('a', 'missing', 'Not available*');
+        link.href = '#footnote';
+        link.setAttribute('aria-describedby', 'footnote');
+        return link;
+    },
+
+    // One line for each reason. A fault says what it affects only when there is more than one reason.
+    lines() {
+        const reasons = new Map();
+        const add = (name, reason) => reason && reasons.set(reason, [...(reasons.get(reason) || []), FEEDS[name].label]);
+        for (const name of Object.keys(FEEDS)) {
+            add(name, FEEDS[name].near ? NearMe.missing(name) : this.reason(name));
+        }
+        const list = (labels, word) => (labels.length > 1 ? `${labels.slice(0, -1).join(', ')} ${word} ${labels.at(-1)}` : labels[0]);
+        const faults = [...reasons].filter(([reason]) => reason !== this.NONE).map(([reason, labels]) => {
+            const about = list(labels, 'and');
+            return reasons.size > 1 ? `${about.charAt(0).toUpperCase()}${about.slice(1)}: ${reason}` : reason;
+        });
+        if (faults.length > 0) faults.push(`${faults.pop()} Trying again shortly.`);
+        const none = reasons.get(this.NONE);
+        return [...(none ? [`NEA has no ${list(none, 'or')} right now.`] : []), ...faults];
+    },
+
+    render() {
+        put('footnote', this.lines().map(line => make('p', '', `* ${line}`)));
+    },
+
+    start() {
+        const note = make('div', 'footnote');
+        note.id = 'footnote';
+        note.tabIndex = -1;
+        document.querySelector('footer').prepend(note);
+        // Goes to the footnote without changing the page's address
+        document.addEventListener('click', event => {
+            if (!event.target.closest('.missing')) return;
+            event.preventDefault();
+            note.focus({ preventScroll: true });
+            note.scrollIntoView({ block: 'center' });
+        });
+    }
+};
+
 // ---- The line under each heading that says when something isn't as it should be ----
 
 function showStatus(id, name) {
-    const { data, error, none, loading } = Feeds.all[name];
+    const { data, error, loading } = Feeds.all[name];
+    const missing = Missing.reason(name);
     const ended = Feeds.hasEnded(name);
     let text = '';
     if (!data) {
-        text = none ? `NEA has no ${FEEDS[name].label} right now`
-            : error ? `${error} Trying again shortly.`
+        text = missing ? ''
             : loading && dataGov.queue.length > 0 && dataGov.delay() > 1000 ? 'This will load in a few seconds. data.gov.sg allows only a few requests at a time.'
                 : 'Loading…';
     } else if (ended) {
-        text = `Old forecast: it ended ${Time.clock(data.end)}. ${error || (loading ? 'Checking for a newer one…' : 'NEA hasn’t sent a newer one yet.')}`;
+        text = name === 'twoHour' ? 'No current 2-hour forecast'
+            : `Old forecast: it ended ${Time.clock(data.end)}. ${error || (loading ? 'Checking for a newer one…' : 'NEA hasn’t sent a newer one yet.')}`;
     } else if (error) {
         text = `${error} This is the forecast from ${Time.clock(data.updated)}.`;
     }
-    $(`${id}-status`).textContent = text;
-    $(`${id}-status`).classList.toggle('warning', Boolean(ended || error || (none && !data)));
+    put(`${id}-status`, missing ? [Missing.link()] : text ? [make('span', '', text)] : []);
+    $(`${id}-status`).classList.toggle('warning', Boolean(data && (ended || error)));
     $(id).classList.toggle('ended', ended);
     $(id).classList.toggle('empty', !data);
 }
@@ -90,25 +145,28 @@ const TwoHour = {
         const { data } = Feeds.all.twoHour;
         const ended = Feeds.hasEnded('twoHour');
         $('two-hour-when').textContent = data ? `${Time.clock(data.start)} to ${Time.clock(data.end)}` : '';
-        $('two-hour-body').classList.toggle('hidden', !data || (ended && !this.showOld));
-        if (ended || (!data && (Feeds.all.twoHour.none || Feeds.all.twoHour.error))) this.explain();
+        if (ended || Missing.reason('twoHour')) this.explain();
         else {
             this.askedAgain = false;
             put('two-hour-summary', []);
         }
-        if (!data) return;
 
-        const areas = data.areas.filter(a => a.text);
+        // The map is always there. Without a forecast to show, it has the areas and the user's place.
+        const areas = data && (!ended || this.showOld) ? data.areas.filter(a => a.text) : [];
         const groups = Object.entries(Object.groupBy ? Object.groupBy(areas, a => a.text) : areas.reduce((all, a) => {
             (all[a.text] ||= []).push(a);
             return all;
         }, {})).sort(([a, x], [b, y]) => weatherKind(a).rank - weatherKind(b).rank || y.length - x.length);
 
-        put('dot-map', [DotMap.draw(areas, this.selected || NearMe.place()?.name)]);
-        const shown = areas.find(a => a.name === (this.selected || NearMe.place()?.name));
-        $('map-caption').textContent = shown ? `${shown.name}: ${sentence(shown.text)}` : 'Tap an icon to see the area.';
+        StreetMap.render(areas);
+        const onDots = areas.length > 0 ? areas : NearMe.areas().map(a => ({ ...a, text: '' }));
+        const marked = this.selected || NearMe.place()?.name;
+        put('dot-map', [DotMap.draw(onDots, marked)]);
+        const shown = onDots.find(a => a.name === marked);
+        $('map-caption').textContent = StreetMap.problem
+            || (shown ? [shown.name, shown.text && sentence(shown.text)].filter(Boolean).join(': ')
+                : areas.length > 0 ? 'Tap an icon to see the area.' : '');
         put('groups', groups.map(([text, list]) => this.group(text, list, groups.length === 1)));
-        StreetMap.update(areas);
     },
 
     // There is no current forecast. What to say depends on whether NEA has nothing newer, has
@@ -120,7 +178,6 @@ const TwoHour = {
         check.dataset.do = 'check';
         const old = make('button', 'text-button', this.showOld ? 'Hide the old one' : 'Show the old one');
         old.dataset.do = 'old';
-        if (data) $('two-hour-status').textContent = 'No current 2-hour forecast';
         put('two-hour-summary', [
             data && make('p', 'muted', `The last one ended ${Time.clock(data.end)}. ${error || (loading && !this.askedAgain ? 'Checking for a newer one…' : 'NEA hasn’t sent a newer one.')}`),
             make('p', 'small', error ? `${checkedAt ? `Last reached ${checked}. ` : ''}Trying again every minute.`
@@ -195,7 +252,7 @@ const DotMap = {
     // Some areas in the middle are closer together than an icon is wide. Those are moved apart a
     // little, each as far as the other, so that every icon can be read.
     spread(areas) {
-        const at = areas.map(a => ({ ...a, x: (a.lon - 103.612) * 760, y: (1.473 - a.lat) * 800, size: mapIconSize(a.text) }));
+        const at = areas.map(a => ({ ...a, x: (a.lon - 103.612) * 760, y: (1.473 - a.lat) * 800, size: a.text ? mapIconSize(a.text) : 8 }));
         for (let round = 0; round < 80; round++) {
             at.forEach((a, i) => at.slice(i + 1).forEach(b => {
                 const need = (a.size + b.size) / 2 + 1.5;
@@ -214,9 +271,13 @@ const DotMap = {
                 a.y = Math.min(this.HEIGHT - 15, Math.max(15, a.y));
             });
         }
-        return at.map(a => ({ ...a, x: Math.round(a.x * 10) / 10, y: Math.round(a.y * 10) / 10 }));
+        return at.map(a => ({
+            ...a, x: Math.round(a.x * 10) / 10, y: Math.round(a.y * 10) / 10,
+            lon: a.x / 760 + 103.612, lat: 1.473 - a.y / 800
+        }));
     },
 
+    // Areas without a forecast are plain dots
     draw(areas, marked) {
         const svg = (tag, attributes) => {
             const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -224,7 +285,9 @@ const DotMap = {
             return node;
         };
         const at = this.spread(areas);
-        const map = svg('svg', { viewBox: `0 0 ${this.WIDTH} ${this.HEIGHT}`, role: 'img', 'aria-label': `Map of ${areas.length} forecast areas with weather icons. The list below says the same.` });
+        const map = svg('svg', { viewBox: `0 0 ${this.WIDTH} ${this.HEIGHT}`, role: 'img', 'aria-label': areas.some(a => a.text)
+            ? `Map of ${areas.length} forecast areas with weather icons. The list below says the same.`
+            : `Map of ${areas.length} forecast areas, with no forecast to show.` });
         const land = svg('g', { class: 'land' });
         at.forEach(({ x, y }) => land.append(svg('circle', { cx: x, cy: y, r: 25 })));
         map.append(land);
@@ -233,6 +296,10 @@ const DotMap = {
         if (mark) map.append(svg('circle', { cx: mark.x, cy: mark.y, r: mark.size / 2 + 2.5, class: 'ring' }));
         // Wet areas last, so that they are drawn on top
         at.sort((a, b) => weatherKind(b.text).rank - weatherKind(a.text).rank).forEach(a => {
+            if (!a.text) {
+                map.append(svg('circle', { cx: a.x, cy: a.y, r: 3.5, class: 'dot', 'data-area': a.name }));
+                return;
+            }
             const icon = svg('svg', { x: a.x - a.size / 2, y: a.y - a.size / 2, width: a.size, height: a.size, viewBox: '0 0 24 24', class: 'spot', 'data-area': a.name });
             icon.innerHTML = Icons.shapes[weatherKind(a.text).icon];
             map.append(icon);
@@ -241,53 +308,93 @@ const DotMap = {
     }
 };
 
-// The street map is loaded with Leaflet, and only drawn when the user asks for it
+// The street map, from Leaflet and OpenStreetMap. It opens on the whole island.
 const StreetMap = {
+    ISLAND: [[1.2, 103.6], [1.475, 104.06]],
+    WHOLE: 10,           // up to this zoom the island is small, and so are the icons
+
+    open: true,          // whether it is shown, and not the simple map
+    problem: '',         // why it can't be shown
     map: null,
-    open: false,
     markers: {},
     me: null,
     drawnFor: '',
 
-    toggle() {
-        if (typeof L === 'undefined') {
-            $('map-caption').textContent = 'The street map couldn’t load. Check your connection and reload the page.';
-            return;
-        }
-        this.open = !this.open;
+    render(areas) {
+        if (this.open && !this.map) this.create();
         $('weather-map').classList.toggle('hidden', !this.open);
         $('dot-map').classList.toggle('hidden', this.open);
         $('toggle-map').textContent = this.open ? 'Simple map' : 'Street map';
-        if (!this.open) return;
-        if (!this.map) {
-            const place = NearMe.place();
-            this.map = L.map('weather-map').setView(place ? [place.lat, place.lon] : [1.3521, 103.8198], place ? 12 : 11);
-            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                attribution: '© OpenStreetMap contributors'
-            }).addTo(this.map);
-        }
-        this.map.invalidateSize();
-        TwoHour.render();
+        if (this.open) this.update(areas);
     },
 
+    toggle() {
+        this.open = !this.open;
+        this.problem = '';
+        TwoHour.render();
+        this.map?.invalidateSize();
+    },
+
+    create() {
+        if (typeof L === 'undefined') {
+            this.fail();
+            return;
+        }
+        $('weather-map').classList.remove('hidden');
+        // One finger or the wheel scrolls the page. Two fingers or the buttons move the map.
+        this.map = L.map('weather-map', { dragging: !this.touch(), scrollWheelZoom: false }).fitBounds(this.ISLAND);
+        let loaded = false;
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        }).on('tileload', () => { loaded = true; }).on('load', () => {
+            if (loaded) return;
+            // Every part of the map has failed. Leaflet has to finish this event before the map can go.
+            setTimeout(() => {
+                this.fail();
+                TwoHour.render();
+            });
+        }).addTo(this.map);
+        this.map.on('zoomend', () => TwoHour.render());
+    },
+
+    fail() {
+        this.problem = 'The street map couldn’t load, so this is the simple one.';
+        this.open = false;
+        this.map?.remove();
+        this.map = null;
+        this.markers = {};
+        this.me = null;
+        this.drawnFor = '';
+    },
+
+    touch: () => matchMedia('(pointer: coarse)').matches,
+
+    // areas is empty when there is no current forecast. The user's place is still marked.
     update(areas) {
-        if (!this.open || !this.map) return;
         // Drawing the same markers again would close a popup that is open
         const place = NearMe.place();
-        const state = JSON.stringify([areas, place]);
+        const whole = this.map.getZoom() <= this.WHOLE;
+        const state = JSON.stringify([areas, place, whole]);
         if (state === this.drawnFor) return;
         this.drawnFor = state;
-        Object.values(this.markers).forEach(marker => this.map.removeLayer(marker));
+        const opened = Object.keys(this.markers).find(name => this.markers[name].isPopupOpen());
+        Object.values(this.markers).forEach(marker => marker.remove());
         this.markers = {};
-        areas.forEach(({ name, lat, lon, text }) => {
-            const size = mapIconSize(text) + 12;
-            const icon = L.divIcon({ className: 'street-icon', html: weatherIcon(text), iconSize: [size, size] });
-            this.markers[name] = L.marker([lat, lon], { icon, title: name, alt: name, zIndexOffset: isWet(text) ? 500 : 0 }).bindPopup(make('div', '', [make('strong', '', name), make('div', '', sentence(text))])).addTo(this.map);
+        this.me?.remove();
+        this.me = null;
+        (whole ? DotMap.spread(areas) : areas).forEach(({ name, lat, lon, text }) => {
+            const size = mapIconSize(text) + (whole ? 2 : 12);
+            const mine = !place?.gps && name === place?.name;
+            const icon = L.divIcon({ className: `street-icon${whole ? ' plain' : ''}${mine ? ' mine' : ''}`, html: weatherIcon(text), iconSize: [size, size] });
+            this.markers[name] = L.marker([lat, lon], { icon, title: name, alt: name, zIndexOffset: mine ? 1000 : isWet(text) ? 500 : 0 })
+                .bindPopup(make('div', '', [make('strong', '', name), make('div', '', sentence(text))])).addTo(this.map);
         });
-        if (this.me) this.map.removeLayer(this.me);
-        this.me = place?.gps
-            ? L.circleMarker([place.lat, place.lon], { className: 'me', radius: 7, weight: 3, color: '#ffffff', fillOpacity: 1 }).bindPopup('You are here').addTo(this.map)
-            : null;
+        if (place && !this.markers[place.gps ? '' : place.name]) {
+            this.me = L.circleMarker([place.lat, place.lon], { className: 'me', radius: 7, weight: 3, color: '#ffffff', fillOpacity: 1 })
+                .bindPopup(place.gps ? 'You are here' : place.name).addTo(this.map);
+        }
+        this.markers[opened]?.openPopup();
     },
 
     show(name) {
@@ -441,6 +548,7 @@ function renderPage() {
     TwoHour.render();
     Today.render();
     FourDay.render();
+    Missing.render();
     $('refresh').classList.toggle('busy', Object.values(Feeds.all).some(feed => feed.loading));
     Refresh.answer();
 }
@@ -455,6 +563,7 @@ function refreshPage() {
 document.addEventListener('DOMContentLoaded', () => {
     Feeds.start();
     Theme.start();
+    Missing.start();
     NearMe.start();
     TwoHour.start();
     $('refresh').append(Icons.draw('refresh'));

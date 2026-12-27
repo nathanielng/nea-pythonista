@@ -148,6 +148,32 @@ footer p + p {
     margin-top: 10px;
 }
 
+.footnote {
+    margin: 0 -8px 10px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    color: var(--ink);
+}
+
+.footnote:empty {
+    display: none;
+}
+
+.footnote p + p {
+    margin-top: 2px;
+}
+
+/* Shows where a tap on "Not available*" has gone */
+.footnote:focus {
+    outline: none;
+    background: var(--top);
+}
+
+.missing {
+    color: var(--accent);
+    text-decoration: none;
+}
+
 .heading {
     display: flex;
     flex-wrap: wrap;
@@ -185,6 +211,11 @@ h2 {
 #two-hour .status.warning {
     margin-bottom: 2px;
     font-weight: 600;
+}
+
+/* A taller target for a finger, without moving what is around it */
+.missing {
+    padding: 8px 0;
 }
 
 .actions {
@@ -321,6 +352,11 @@ option {
     gap: 16px;
 }
 
+/* With no icon, the words stay on the left */
+.hero > :only-child {
+    margin-right: auto;
+}
+
 .hero > .icon {
     width: 96px;
     height: 96px;
@@ -394,6 +430,15 @@ option {
 
 /* ---- Next 2 hours ---- */
 
+/* Room between the words and the map */
+#two-hour-summary:not(:empty) {
+    margin-bottom: 12px;
+}
+
+.status:not(:empty) + #two-hour-summary:empty {
+    height: 8px;
+}
+
 .dot-map svg {
     display: block;
     width: 100%;
@@ -413,6 +458,12 @@ option {
 }
 
 .me { fill: #d92d20; }
+.dot { fill: var(--muted); }
+
+/* OpenStreetMap has one, light, set of pictures. Turned over, they don't glare in the dark. */
+[data-theme="dark"] .leaflet-tile-pane {
+    filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.85);
+}
 
 /* On the street map, a plain disc keeps the icon clear of the streets */
 .street-icon {
@@ -428,6 +479,15 @@ option {
     height: 75%;
 }
 
+.street-icon.plain .icon {
+    width: 90%;
+    height: 90%;
+}
+
+.street-icon.mine {
+    border: 2px solid var(--ink);
+}
+
 .ring {
     fill: var(--page);
     stroke: var(--ink);
@@ -441,8 +501,16 @@ option {
     isolation: isolate;
 }
 
-.leaflet-popup-content {
-    color: #17212b;
+.weather-map .leaflet-popup-content-wrapper,
+.weather-map .leaflet-popup-tip,
+.weather-map .leaflet-bar a,
+.weather-map .leaflet-control-attribution {
+    background: var(--page);
+    color: var(--ink);
+}
+
+.weather-map .leaflet-control-attribution a {
+    color: var(--accent);
 }
 
 .map-foot {
