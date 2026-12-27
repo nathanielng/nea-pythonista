@@ -9,10 +9,8 @@
 <div id="picture"></div>
 <pre id="out">starting</pre>
 <script type="module">
-// Makes small shapes for the page's own map from URA's planning areas and OpenStreetMap. A trial, not part of the app.
-import { topology } from 'https://esm.sh/topojson-server@3.0.1';
-import { presimplify, simplify } from 'https://esm.sh/topojson-simplify@3.0.3';
-import { merge, mesh } from 'https://esm.sh/topojson-client@3.1.0';
+// Makes small shapes for the page's own map from OpenStreetMap, as OpenFreeMap serves it. A trial, not part of the app.
+import { contours } from 'https://esm.sh/d3-contour@4.0.2';
 import { VectorTile } from 'https://esm.sh/@mapbox/vector-tile@2.0.3';
 import Pbf from 'https://esm.sh/pbf@4.0.1';
 
@@ -53,70 +51,92 @@ function thin(line, far) {
     return worst > far ? [...thin(line.slice(0, where + 1), far).slice(0, -1), ...thin(line.slice(where), far)] : [a, b];
 }
 
+// Singapore's own waters, roughly down the middle of the straits, to leave out Johor and Batam
+const OURS = [[103.603, 1.262], [103.617, 1.325], [103.652, 1.39], [103.667, 1.412], [103.678, 1.430], [103.695, 1.4425], [103.714, 1.4585], [103.728, 1.4605], [103.743, 1.4565], [103.7605, 1.4485], [103.7685, 1.4500], [103.7745, 1.4535], [103.79, 1.466], [103.803, 1.4765], [103.815, 1.4785], [103.83, 1.4775], [103.845, 1.471], [103.858, 1.4655], [103.868, 1.459], [103.885, 1.449], [103.90, 1.438], [103.915, 1.4315], [103.932, 1.4295], [103.945, 1.4295], [103.96, 1.4245], [103.985, 1.425], [104.0, 1.4265], [104.02, 1.4375], [104.04, 1.445], [104.06, 1.4385], [104.077, 1.43], [104.0915, 1.405], [104.095, 1.38], [104.08, 1.355], [104.08, 1.28], [103.99, 1.26], [103.88, 1.2], [103.74, 1.13], [103.67, 1.17], [103.605, 1.215]].map(at);
+
 try {
-    const poll = await (await fetch('https://api-open.data.gov.sg/v1/public/api/datasets/d_4765db0e87b9c86336792efe8a1f7a66/poll-download')).json();
-    const geo = await (await fetch(poll.data.url)).json();
-    const names = geo.features.map(f => f.properties.PLN_AREA_N || (f.properties.Description?.match(/PLN_AREA_N<\/th> <td>([^<]+)/) || [])[1]);
-    log(`${geo.features.length} areas: ${names.join(', ')}`);
-    geo.features.forEach(f => {
-        const flat = c => (typeof c[0] === 'number' ? at(c) : c.map(flat));
-        f.geometry.coordinates = flat(f.geometry.coordinates);
-    });
-    const full = presimplify(topology({ areas: geo }, 1e6));
-    let shapes;
-    for (const weight of [0.05, 0.15, 0.3]) {
-        const small = simplify(full, weight);
-        const land = merge(small, small.objects.areas.geometries).coordinates.flatMap(poly => poly.filter((ring, i) => areaOf(ring) > (i ? 1.5 : 0.7)));
-        const borders = mesh(small, small.objects.areas, (a, b) => a !== b).coordinates;
-        const made = { land: path(land.map(r => r.slice(0, -1)), true), borders: path(borders, false) };
-        log(`detail ${weight}: coast ${made.land.length} characters in ${land.length} pieces, borders ${made.borders.length}`);
-        if (weight === 0.15) shapes = { ...made, rings: land };
-    }
-
     const info = await (await fetch('https://tiles.openfreemap.org/planet')).json();
-    const water = [], roads = [];
-    const Z = 11, N = 2 ** Z;
+    log(`map data ${info.tiles[0]}`);
+    const Z = 12, N = 2 ** Z, K = 10;                // K: pixels to a unit
+    const W = 372, H = 236;
+    const canvas = () => { const c = new OffscreenCanvas(W * K, H * K).getContext('2d', { willReadFrequently: true }); c.scale(K, K); return c; };
+    const sea = canvas(), lake = canvas();
     const tx = lon => Math.floor((lon + 180) / 360 * N), ty = lat => Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * N);
-    const classes = {};
-    for (let x = tx(103.6); x <= tx(104.09); x++) for (let y = ty(1.475); y <= ty(1.2); y++) {
-        const tile = new VectorTile(new Pbf(await (await fetch(info.tiles[0].replace('{z}', Z).replace('{x}', x).replace('{y}', y))).arrayBuffer()));
-        const place = (layer, p) => at([(x + p.x / layer.extent) / N * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + p.y / layer.extent) / N))) * 180 / Math.PI]);
-        const w = tile.layers.water;
-        for (let i = 0; w && i < w.length; i++) {
-            const f = w.feature(i);
-            classes[f.properties.class] = (classes[f.properties.class] || 0) + 1;
-            if (['ocean', 'swimming_pool', 'dock'].includes(f.properties.class)) continue;
-            f.loadGeometry().map(r => r.map(p => place(w, p))).filter(r => areaOf(r) > 1.2).forEach(r => water.push(r));
+    const classes = {}, levels = {}, borders = [], roads = [], places = [];
+    const jobs = [];
+    for (let x = tx(103.6); x <= tx(104.1); x++) for (let y = ty(1.48); y <= ty(1.16); y++) jobs.push([x, y]);
+    await Promise.all(Array.from({ length: 6 }, async () => {
+        while (jobs.length) {
+            const [x, y] = jobs.pop();
+            const bytes = await (await fetch(info.tiles[0].replace('{z}', Z).replace('{x}', x).replace('{y}', y))).arrayBuffer();
+            if (!bytes.byteLength) continue;
+            const { layers } = new VectorTile(new Pbf(bytes));
+            const each = (layer, use) => {
+                const put = p => at([(x + p.x / layer.extent) / N * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + p.y / layer.extent) / N))) * 180 / Math.PI]);
+                for (let i = 0; layer && i < layer.length; i++) { const f = layer.feature(i); use(f.properties, () => f.loadGeometry().map(l => l.map(put)), f); }
+            };
+            each(layers.water, (q, shape) => {
+                classes[q.class] = (classes[q.class] || 0) + 1;
+                if (q.class === 'swimming_pool') return;
+                const c = q.class === 'ocean' ? sea : lake;
+                c.beginPath();
+                shape().forEach(r => { r.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](...p)); c.closePath(); });
+                c.fill('evenodd');
+            });
+            each(layers.boundary, (q, shape) => {
+                const kind = `${q.admin_level}${q.maritime ? ' at sea' : ''}`;
+                levels[kind] = (levels[kind] || 0) + 1;
+                if (q.admin_level > 4 && !q.maritime) shape().forEach(l => borders.push({ level: q.admin_level, line: l }));
+            });
+            each(layers.transportation, (q, shape) => { if (q.class === 'motorway' && !q.ramp) roads.push(...shape()); });
+            each(layers.place, (q, shape) => { if (['suburb', 'town', 'city', 'village', 'island'].includes(q.class)) places.push(`${q.class} ${q['name:latin'] || q.name} ${shape()[0][0].map(Math.round).join(',')}`); });
         }
-        const t = tile.layers.transportation;
-        for (let i = 0; t && i < t.length; i++) {
-            const f = t.feature(i);
-            if (f.properties.class === 'motorway' && !f.properties.ramp) f.loadGeometry().forEach(l => roads.push(l.map(p => place(t, p))));
-        }
-    }
-    log(`water kinds ${JSON.stringify(classes)}; ${water.length} pieces; ${roads.length} road pieces`);
+    }));
+    log(`water ${JSON.stringify(classes)}; boundaries ${JSON.stringify(levels)}; roads ${roads.length}`);
+    log(`places: ${[...new Set(places)].join('; ')}`);
 
-    // Only what is in Singapore: inside the coast
-    const inRing = ([px, py], ring) => ring.reduce((is, [ax, ay], i) => { const [bx, by] = ring.at(i - 1); return (ay > py) !== (by > py) && px < (bx - ax) * (py - ay) / (by - ay) + ax ? !is : is; }, false);
-    const onLand = p => shapes.rings.some(ring => inRing(p, ring));
-    const lakes = water.filter(r => r.filter(onLand).length > r.length * 0.4).map(r => thin([...r], 0.25));
-    // The two carriageways are one line here: a stretch beside one already drawn is left out
-    const kept = [];
-    const taken = new Set();
-    const cell = ([px, py]) => `${Math.round(px / 0.8)},${Math.round(py / 0.8)}`;
-    const near = ([px, py]) => [-0.8, 0, 0.8].some(dx => [-0.8, 0, 0.8].some(dy => taken.has(cell([px + dx, py + dy]))));
-    const dense = line => line.flatMap((p, i) => { if (!i) return [p]; const q = line[i - 1], n = Math.ceil(Math.hypot(p[0] - q[0], p[1] - q[1]) / 0.5) || 1; return Array.from({ length: n }, (_, k) => [q[0] + (p[0] - q[0]) * (k + 1) / n, q[1] + (p[1] - q[1]) * (k + 1) / n]); });
-    roads.map(dense).sort((a, b) => b.length - a.length).forEach(line => {
-        const runs = [[]];
-        line.forEach(p => { if (onLand(p) && !near(p)) runs.at(-1).push(p); else if (runs.at(-1).length) runs.push([]); });
-        runs.filter(r => r.length > 8).forEach(r => kept.push(r));
-        runs.flat().forEach(p => taken.add(cell(p)));
-    });
-    const lakePath = path(lakes, true);
-    const roadPath = path(kept.map(l => thin(l, 0.3)), false);
-    log(`reservoirs ${lakePath.length} characters in ${lakes.length} pieces, expressways ${roadPath.length} in ${kept.length}`);
-    document.getElementById('picture').innerHTML = `<svg viewBox="0 0 372 225"><g transform="scale(0.1)" fill="none"><path d="${shapes.land}" fill="#f1eee6" stroke="#9aa6b0" stroke-width="5"/><path d="${lakePath}" fill="#cfe3f3"/><path d="${shapes.borders}" stroke="#c9c5ba" stroke-width="4"/><path d="${roadPath}" stroke="#d9a441" stroke-width="6"/></g></svg>`;
-    log(`LAND ${shapes.land}\nBORDERS ${shapes.borders}\nLAKES ${lakePath}\nROADS ${roadPath}\ndone`);
+    // Outlines from the pictures, so that the seams between tiles don't matter
+    const ours = canvas();
+    ours.beginPath(); OURS.forEach((p, i) => ours[i ? 'lineTo' : 'moveTo'](...p)); ours.closePath(); ours.fill();
+    const alpha = c => c.getImageData(0, 0, W * K, H * K).data;
+    const [seaPixels, lakePixels, ourPixels] = [sea, lake, ours].map(alpha);
+    const outline = (test, least, far) => {
+        const values = new Float32Array(W * K * H * K);
+        for (let i = 0; i < values.length; i++) values[i] = test(i * 4 + 3) ? 1 : 0;
+        const [shape] = contours().size([W * K, H * K]).thresholds([0.5])(values);
+        return shape.coordinates.flatMap(poly => poly.filter((r, i) => areaOf(r) / K / K > (i ? 1.5 : least)))
+            .map(r => { const u = r.map(([a, b]) => [a / K, b / K]); const half = Math.floor(u.length / 2); return [...thin(u.slice(0, half + 1), far).slice(0, -1), ...thin(u.slice(half), far)].slice(0, -1); })
+            .filter(r => r.length > 2);
+    };
+    const land = outline(i => ourPixels[i] > 127 && seaPixels[i] < 128, 0.8, 0.28);
+    const lakes = outline(i => ourPixels[i] > 127 && lakePixels[i] > 127, 2, 0.28);
+    const landPath = path(land, true), lakePath = path(lakes, true);
+    log(`coast ${landPath.length} characters in ${land.length} pieces; reservoirs ${lakePath.length} in ${lakes.length}`);
+
+    const onLand = p => { const i = (Math.floor(p[1] * K) * W * K + Math.floor(p[0] * K)) * 4 + 3; return ourPixels[i] > 127 && seaPixels[i] < 128; };
+    // Stretches beside one that is already drawn are left out: the other carriageway, or the next tile's copy
+    const single = (lines, gap, least) => {
+        const kept = [], taken = new Set();
+        const cell = ([a, b]) => `${Math.round(a / gap)},${Math.round(b / gap)}`;
+        const near = ([a, b]) => [-gap, 0, gap].some(da => [-gap, 0, gap].some(db => taken.has(cell([a + da, b + db]))));
+        const dense = line => line.flatMap((p, i) => { if (!i) return [p]; const q = line[i - 1], n = Math.ceil(Math.hypot(p[0] - q[0], p[1] - q[1]) / 0.4) || 1; return Array.from({ length: n }, (_, k) => [q[0] + (p[0] - q[0]) * (k + 1) / n, q[1] + (p[1] - q[1]) * (k + 1) / n]); });
+        lines.map(dense).sort((a, b) => b.length - a.length).forEach(line => {
+            const runs = [[]];
+            line.forEach(p => { if (onLand(p) && !near(p)) runs.at(-1).push(p); else if (runs.at(-1).length) runs.push([]); });
+            const good = runs.filter(r => r.length > least);
+            kept.push(...good);
+            good.flat().forEach(p => taken.add(cell(p)));
+        });
+        return kept;
+    };
+    const roadPath = path(single(roads, 0.7, 5).map(l => thin(l, 0.35)), false);
+    log(`expressways ${roadPath.length}`);
+    const byLevel = Object.groupBy(borders, b => b.level);
+    const borderPaths = Object.fromEntries(Object.entries(byLevel).map(([level, list]) => [level, path(single(list.map(b => b.line), 0.5, 4).map(l => thin(l, 0.35)), false)]));
+    log(`borders ${JSON.stringify(Object.fromEntries(Object.entries(borderPaths).map(([k, v]) => [k, v.length])))}`);
+    const colours = ['#c04040', '#3060c0', '#309040', '#a040a0', '#808080'];
+    document.getElementById('picture').innerHTML = `<svg viewBox="0 0 ${W} ${H}"><g transform="scale(0.1)" fill="none"><path d="${landPath}" fill="#f1eee6" stroke="#9aa6b0" stroke-width="5"/><path d="${lakePath}" fill="#8fc0e8"/><path d="${roadPath}" stroke="#d9a441" stroke-width="6"/>${Object.values(borderPaths).map((d, i) => `<path d="${d}" stroke="${colours[i]}" stroke-width="4"/>`).join('')}</g></svg>`;
+    log(`LAND ${landPath}\nLAKES ${lakePath}\nROADS ${roadPath}\ndone`);
 } catch (error) {
     log(`failed: ${error.message} ${error.stack}`);
 }
