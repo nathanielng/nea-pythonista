@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Rain readings</title></head>
+<body><pre id="out">starting
+</pre>
+<script type="module">
+const log = t => { document.getElementById('out').append(t + '\n'); };
+const API = 'https://api-open.data.gov.sg/v2/real-time/api/rainfall';
+const at = ms => new Date(ms + 8 * 36e5).toISOString().slice(0, 19);
+const now = Date.now();
+const today = at(now).slice(0, 10);
+const ask = async (label, query) => {
+    try {
+        const r = await fetch(API + query);
+        const text = await r.text();
+        const { code, data, errorMsg } = JSON.parse(text);
+        log(`${label}: ${r.status} code ${code} ${errorMsg || ''} ${text.length} characters, ${data?.stations?.length} stations, type ${data?.readingType}, unit ${data?.readingUnit}, more ${Boolean(data?.paginationToken)}`);
+        log('   ' + (data?.readings || []).map(x => `${x.timestamp.slice(11, 16)} ${x.data.length} gauges ${x.data.filter(d => d.value > 0).length} wet, most ${Math.max(...x.data.map(d => d.value))}`).slice(-14).join('; '));
+        return data;
+    } catch (e) { log(`${label}: ${e}`); return null; }
+};
+log('now ' + at(now));
+const last = await ask('latest', '');
+await ask('date with time, 5 minutes before', `?date=${encodeURIComponent(at(Date.parse(last.readings[0].timestamp) - 5 * 6e4))}`);
+await ask('date with time, 25 minutes before', `?date=${encodeURIComponent(at(Date.parse(last.readings[0].timestamp) - 25 * 6e4))}`);
+const day = await ask('whole day', `?date=${today}`);
+if (day?.paginationToken) await ask('whole day, page 2', `?date=${today}&paginationToken=${encodeURIComponent(day.paginationToken)}`);
+// How far apart the gauges are, and how often a dry gauge has a wet one near it
+const rad = Math.PI / 180;
+const km = (a, b) => 12742 * Math.asin(Math.sqrt(Math.sin((b.latitude - a.latitude) * rad / 2) ** 2 + Math.cos(a.latitude * rad) * Math.cos(b.latitude * rad) * Math.sin((b.longitude - a.longitude) * rad / 2) ** 2));
+const value = new Map(last.readings[0].data.map(d => [d.stationId, d.value]));
+const g = last.stations.filter(s => value.has(s.id)).map(s => ({ ...s, v: value.get(s.id) }));
+const gaps = g.map(a => Math.min(...g.filter(b => b !== a).map(b => km(a.location, b.location)))).sort((a, b) => a - b);
+log(`gauges ${g.length}; nearest other gauge: middle ${gaps[gaps.length >> 1].toFixed(1)} km, nine in ten within ${gaps[Math.floor(gaps.length * 0.9)].toFixed(1)}, farthest ${gaps.at(-1).toFixed(1)}`);
+const dry = g.filter(a => a.v === 0);
+log(`dry gauges ${dry.length}; with a wet one within ` + [2, 3, 4, 5, 6, 8].map(r => `${r} km: ${dry.filter(a => g.some(b => b.v > 0 && km(a.location, b.location) <= r)).length}`).join(', '));
+log('done');
+</script></body></html>
