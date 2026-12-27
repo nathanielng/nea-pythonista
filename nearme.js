@@ -16,6 +16,27 @@ const NearMe = (() => {
         { name: 'central', lat: 1.35735, lon: 103.82 }
     ];
 
+    // NEA's forecast areas, as the 2-hour forecast listed them on 26 Dec 2026. They fill the picker
+    // until that forecast has loaded, and its own list then takes over.
+    const AREAS = [
+        ['Ang Mo Kio', 1.375, 103.839], ['Bedok', 1.321, 103.924], ['Bishan', 1.350772, 103.839],
+        ['Boon Lay', 1.304, 103.701], ['Bukit Batok', 1.353, 103.754], ['Bukit Merah', 1.277, 103.819],
+        ['Bukit Panjang', 1.362, 103.77195], ['Bukit Timah', 1.325, 103.791], ['Central Water Catchment', 1.38, 103.805],
+        ['Changi', 1.357, 103.987], ['Choa Chu Kang', 1.377, 103.745], ['City', 1.292, 103.844],
+        ['Clementi', 1.315, 103.76], ['Geylang', 1.318, 103.884], ['Hougang', 1.361218, 103.886],
+        ['Jalan Bahar', 1.347, 103.67], ['Jurong East', 1.326, 103.737], ['Jurong Island', 1.266, 103.699],
+        ['Jurong West', 1.34039, 103.705], ['Kallang', 1.312, 103.862], ['Lim Chu Kang', 1.423, 103.717332],
+        ['Mandai', 1.419, 103.812], ['Marine Parade', 1.297, 103.891], ['Novena', 1.327, 103.826],
+        ['Pasir Ris', 1.37, 103.948], ['Paya Lebar', 1.358, 103.914], ['Pioneer', 1.315, 103.675],
+        ['Pulau Tekong', 1.403, 104.053], ['Pulau Ubin', 1.404, 103.96], ['Punggol', 1.401, 103.904],
+        ['Queenstown', 1.291, 103.78576], ['Seletar', 1.404, 103.869], ['Sembawang', 1.445, 103.818495],
+        ['Sengkang', 1.384, 103.891443], ['Sentosa', 1.243, 103.832], ['Serangoon', 1.357, 103.865],
+        ['Southern Islands', 1.208, 103.842], ['Sungei Kadut', 1.413, 103.756], ['Tampines', 1.345, 103.944],
+        ['Tanglin', 1.308, 103.813], ['Tengah', 1.374, 103.715], ['Toa Payoh', 1.334304, 103.856327],
+        ['Tuas', 1.294947, 103.635], ['Western Islands', 1.205926, 103.746], ['Western Water Catchment', 1.405, 103.689],
+        ['Woodlands', 1.432, 103.786528], ['Yishun', 1.418, 103.839]
+    ].map(([name, lat, lon]) => ({ name, lat, lon }));
+
     let areas = [];         // forecast areas, for the picker
     let place = null;       // { name, lat, lon, gps }
     let message = '';       // about the location, shown under the picker
@@ -41,14 +62,14 @@ const NearMe = (() => {
     function useAreas(list) {
         if (!list?.length) return;
         areas = list.map(({ name, lat, lon }) => ({ name, lat, lon }));
-        Store.write('nearMe.areas', areas);
         const saved = Store.read('nearMe.place');
         const area = !place && saved?.area && areas.find(a => a.name === saved.area);
         if (area) place = { ...area, gps: false };
         // Looked up again, because the list can arrive after the location
         if (place?.gps) place.name = nearest(areas, place).name;
         const picker = $('now-area');
-        if (picker.options.length !== areas.length + 1) {
+        const listed = [...picker.options].slice(1).map(option => option.value);
+        if (listed.join() !== areas.map(a => a.name).join()) {
             picker.replaceChildren(new Option('Pick an area', ''), ...areas.map(a => new Option(a.name, a.name)));
         }
     }
@@ -97,10 +118,13 @@ const NearMe = (() => {
         return found && { ...found, time: data.time, old: Date.now() - new Date(data.time) > FEEDS[name].old };
     }
 
-    function whyEmpty(name) {
-        const { data, error, none } = Feeds.all[name];
-        return error || (none ? `NEA has no ${FEEDS[name].label} right now` : data ? 'No reading right now' : 'Loading…');
+    // Why a reading can't be shown, or null if it can, isn't wanted now or is still loading
+    function missing(name) {
+        if (!place || (name === 'uv' && isUvNight())) return null;
+        return Missing.reason(name, name === 'uv' ? isNumber(Feeds.all.uv.data?.value) : readingOf(name));
     }
+
+    const inPlaceOf = name => (missing(name) ? Missing.link() : 'Loading…');
 
     // The 2-hour forecast for the area. When NEA hasn't sent a current one, the 24-hour forecast
     // for the region stands in for it.
@@ -133,16 +157,17 @@ const NearMe = (() => {
         const temperature = readingOf('temperature');
         const weather = outlook();
         const waiting = Feeds.all.twoHour.loading || Feeds.all.today.loading;
+        const noForecast = Missing.reason('twoHour') && Missing.reason('today');
         return make('div', 'hero', [
             weather ? weatherIcon(weather.text) : null,
             make('div', '', [
                 make('div', `degrees${temperature && !temperature.old ? '' : ' faint'}`, temperature ? `${temperature.value.toFixed(1)}°` : '–'),
-                make('div', 'sky', weather ? sentence(weather.text) : waiting ? 'Loading…' : 'No current forecast'),
+                make('div', 'sky', weather ? sentence(weather.text) : noForecast ? Missing.link() : waiting ? 'Loading…' : 'No current forecast'),
                 weather && make('div', 'muted', [weather.until, weather.next].filter(Boolean).join('. ')),
                 weather?.standIn && make('div', 'muted', 'From the 24-hour forecast, as there is no current 2-hour one.'),
                 make('div', 'small', temperature
                     ? `${temperature.old ? 'Old reading. ' : ''}Measured ${temperature.km.toFixed(1)} km away, ${Time.clock(temperature.time)}`
-                    : `Temperature: ${whyEmpty('temperature')}`)
+                    : ['Temperature: ', inPlaceOf('temperature')])
             ])
         ]);
     }
@@ -153,7 +178,7 @@ const NearMe = (() => {
             make('dt', '', title),
             make('dd', 'value', shown ? shown.value : '–'),
             shown?.note && make('dd', '', shown.note),
-            !shown && make('dd', 'small', whyEmpty(name)),
+            !shown && make('dd', 'small', inPlaceOf(name)),
             shown?.old && make('dd', 'small', `Old reading: ${Time.clock(shown.time)}`),
             shown && error && make('dd', 'small', 'Couldn’t update')
         ]);
@@ -205,12 +230,9 @@ const NearMe = (() => {
     }
 
     function render() {
-        const listFailed = areas.length === 0 && (Feeds.all.twoHour.error || Feeds.all.twoHour.none);
-        $('now-message').textContent = message || (place ? '' : listFailed
-            ? 'The list of areas didn’t load. Your location still works.'
+        $('now-message').textContent = message || (place ? ''
             : 'Use your location or pick an area to see the weather where you are.');
         const picker = $('now-area');
-        picker.disabled = areas.length === 0;
         // With a location, the first option says which area that is
         picker.options[0].textContent = place?.gps ? `Near ${place.name || 'you'}` : 'Pick an area';
         picker.value = place && !place.gps ? place.name : '';
@@ -220,6 +242,7 @@ const NearMe = (() => {
     }
 
     function start() {
+        $('now-area').disabled = false;
         $('now-locate').append(Icons.draw('locate'));
         $('now-locate').addEventListener('click', locate);
         $('now-area').addEventListener('change', event => {
@@ -227,10 +250,10 @@ const NearMe = (() => {
             message = '';
             if (area) setPlace({ ...area, gps: false });
         });
-        useAreas(Feeds.all.twoHour.data?.areas || Store.read('nearMe.areas'));
+        useAreas(Feeds.all.twoHour.data?.areas || AREAS);
         // Ask for the location on opening only if they chose it last time.
         if (Store.read('nearMe.place')?.gps) locate();
     }
 
-    return { start, render, useAreas, region, place: () => place };
+    return { start, render, useAreas, region, missing, areas: () => areas, place: () => place };
 })();
