@@ -87,3 +87,9 @@ The tests do not use the network:
 ```bash
 python -m unittest discover tests
 ```
+
+## History
+
+- The project was initially coded by hand, mostly the Python CLI part.
+- A UI layer was then added using Kiro CLI, completed on 28 Dec 2025.
+- In Dec 2026, an end-to-end review was carried out with Claude Opus 5.6.

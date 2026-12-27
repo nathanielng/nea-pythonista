@@ -58,11 +58,12 @@ const humidityText = humidity => (range(humidity, '%') ? `Humidity ${range(humid
 // ---- The line under each heading that says when something isn't as it should be ----
 
 function showStatus(id, name) {
-    const { data, error, loading } = Feeds.all[name];
+    const { data, error, none, loading } = Feeds.all[name];
     const ended = Feeds.hasEnded(name);
     let text = '';
     if (!data) {
-        text = error ? `${error} Trying again shortly.`
+        text = none ? `NEA has no ${FEEDS[name].label} right now`
+            : error ? `${error} Trying again shortly.`
             : loading && dataGov.queue.length > 0 && dataGov.delay() > 1000 ? 'This will load in a few seconds. data.gov.sg allows only a few requests at a time.'
                 : 'Loading…';
     } else if (ended) {
@@ -71,7 +72,7 @@ function showStatus(id, name) {
         text = `${error} This is the forecast from ${Time.clock(data.updated)}.`;
     }
     $(`${id}-status`).textContent = text;
-    $(`${id}-status`).classList.toggle('warning', Boolean(ended || error));
+    $(`${id}-status`).classList.toggle('warning', Boolean(ended || error || (none && !data)));
     $(id).classList.toggle('ended', ended);
     $(id).classList.toggle('empty', !data);
 }
@@ -90,7 +91,7 @@ const TwoHour = {
         const ended = Feeds.hasEnded('twoHour');
         $('two-hour-when').textContent = data ? `${Time.clock(data.start)} to ${Time.clock(data.end)}` : '';
         $('two-hour-body').classList.toggle('hidden', !data || (ended && !this.showOld));
-        if (ended) this.explainOld();
+        if (ended || (!data && (Feeds.all.twoHour.none || Feeds.all.twoHour.error))) this.explain();
         else {
             this.askedAgain = false;
             put('two-hour-summary', []);
@@ -110,22 +111,23 @@ const TwoHour = {
         StreetMap.update(areas);
     },
 
-    // The forecast is over. What to say depends on whether NEA has nothing newer or couldn't be asked.
-    explainOld() {
-        const { data, error, loading, fetchedAt } = Feeds.all.twoHour;
-        const checked = Time.clock(fetchedAt);
+    // There is no current forecast. What to say depends on whether NEA has nothing newer, has
+    // nothing at all, or couldn't be asked.
+    explain() {
+        const { data, error, loading, checkedAt } = Feeds.all.twoHour;
+        const checked = Time.clock(checkedAt);
         const check = make('button', 'pill', loading ? 'Checking…' : 'Check now');
         check.dataset.do = 'check';
         const old = make('button', 'text-button', this.showOld ? 'Hide the old one' : 'Show the old one');
         old.dataset.do = 'old';
-        $('two-hour-status').textContent = 'No current 2-hour forecast';
+        if (data) $('two-hour-status').textContent = 'No current 2-hour forecast';
         put('two-hour-summary', [
-            make('p', 'muted', `The last one ended ${Time.clock(data.end)}. ${error || (loading && !this.askedAgain ? 'Checking for a newer one…' : 'NEA hasn’t sent a newer one.')}`),
-            make('p', 'small', error ? `Last reached ${checked}. Trying again every minute.`
-                : this.askedAgain && !loading ? `Checked again ${checked}. Still nothing newer from NEA.`
+            data && make('p', 'muted', `The last one ended ${Time.clock(data.end)}. ${error || (loading && !this.askedAgain ? 'Checking for a newer one…' : 'NEA hasn’t sent a newer one.')}`),
+            make('p', 'small', error ? `${checkedAt ? `Last reached ${checked}. ` : ''}Trying again every minute.`
+                : this.askedAgain && !loading ? `Checked again ${checked}. Still nothing ${data ? 'newer ' : ''}from NEA.`
                     : `Checked ${checked}, and again every minute.`),
-            make('div', 'actions', [check, old])
-        ]);
+            make('div', 'actions', [check, data && old])
+        ].filter(Boolean));
     },
 
     // Wet areas are always listed. A long list of dry ones starts closed.
@@ -424,8 +426,9 @@ const Refresh = {
         if (!this.asked || feeds.some(feed => feed.loading)) return;
         this.asked = false;
         $('toast').textContent = feeds.some(feed => feed.error) ? 'Some of the weather couldn’t be updated'
-            : Feeds.hasEnded('twoHour') ? 'Up to date, but NEA’s 2-hour forecast is late'
-                : 'Up to date';
+            : Feeds.all.twoHour.none && !Feeds.all.twoHour.data ? 'Up to date, but NEA has no 2-hour forecast'
+                : Feeds.hasEnded('twoHour') ? 'Up to date, but NEA’s 2-hour forecast is late'
+                    : 'Up to date';
         clearTimeout(this.timer);
         this.timer = setTimeout(() => { $('toast').textContent = ''; }, 4000);
     }

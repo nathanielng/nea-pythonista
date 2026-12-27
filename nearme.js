@@ -98,8 +98,8 @@ const NearMe = (() => {
     }
 
     function whyEmpty(name) {
-        const { data, error } = Feeds.all[name];
-        return error || (data ? 'No reading right now' : 'Loading…');
+        const { data, error, none } = Feeds.all[name];
+        return error || (none ? `NEA has no ${FEEDS[name].label} right now` : data ? 'No reading right now' : 'Loading…');
     }
 
     // The 2-hour forecast for the area. When NEA hasn't sent a current one, the 24-hour forecast
@@ -118,7 +118,7 @@ const NearMe = (() => {
             return { text: area.text, until: `Until ${Time.clock(Feeds.all.twoHour.data.end)}`, next: next(area.text) };
         }
         const current = periods.find(p => new Date(p.start) <= now);
-        if (current && (Feeds.all.twoHour.data || Feeds.all.twoHour.error)) {
+        if (current && (Feeds.all.twoHour.data || Feeds.all.twoHour.error || Feeds.all.twoHour.none)) {
             return {
                 text: current.text,
                 until: `Until ${Time.hourName(current.end)}, ${regionName(region())} region`,
@@ -205,7 +205,7 @@ const NearMe = (() => {
     }
 
     function render() {
-        const listFailed = areas.length === 0 && Feeds.all.twoHour.error;
+        const listFailed = areas.length === 0 && (Feeds.all.twoHour.error || Feeds.all.twoHour.none);
         $('now-message').textContent = message || (place ? '' : listFailed
             ? 'The list of areas didn’t load. Your location still works.'
             : 'Use your location or pick an area to see the weather where you are.');
