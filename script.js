@@ -247,19 +247,27 @@ const TwoHour = {
     }
 };
 
-// A small map of the areas, each with its weather icon. The land is only a soft shape around them,
-// not the coastline.
+// The simple map: the island, drawn by the page itself, with each area's weather icon at the place
+// that NEA gives for it. The borders are OpenStreetMap's. NEA gives none for its areas, so the land
+// isn't coloured by forecast.
 const DotMap = {
-    WIDTH: 360,
-    HEIGHT: 238,
-
     // Some areas in the middle are closer together than an icon is wide. Those are moved apart a
-    // little, each as far as the other, so that every icon can be read.
+    // little, each as far as the other, so that every icon can be read. In between, each is drawn
+    // back towards its own place, so none goes further than it has to.
     spread(areas) {
-        const at = areas.map(a => ({ ...a, x: (a.lon - 103.612) * 760, y: (1.473 - a.lat) * 800, size: a.text ? mapIconSize(a.text) : 8 }));
-        for (let round = 0; round < 80; round++) {
+        const at = areas.map(a => {
+            const home = { x: Island.x(a.lon), y: Island.y(a.lat) };
+            return { ...a, ...home, home, size: a.text ? mapIconSize(a.text) : 8 };
+        });
+        for (let round = 0; round < 160; round++) {
+            if (round < 100) {
+                at.forEach(a => {
+                    a.x += (a.home.x - a.x) * 0.1;
+                    a.y += (a.home.y - a.y) * 0.1;
+                });
+            }
             at.forEach((a, i) => at.slice(i + 1).forEach(b => {
-                const need = (a.size + b.size) / 2 + 1.5;
+                const need = (a.size + b.size) / 2 + 1;
                 const dx = b.x - a.x;
                 const dy = b.y - a.y;
                 const away = Math.hypot(dx, dy) || 1;
@@ -270,31 +278,30 @@ const DotMap = {
                 b.x += dx * push;
                 b.y += dy * push;
             }));
-            at.forEach(a => {
-                a.x = Math.min(this.WIDTH - 15, Math.max(15, a.x));
-                a.y = Math.min(this.HEIGHT - 15, Math.max(15, a.y));
-            });
         }
-        return at.map(a => ({
-            ...a, x: Math.round(a.x * 10) / 10, y: Math.round(a.y * 10) / 10,
-            lon: a.x / 760 + 103.612, lat: 1.473 - a.y / 800
-        }));
+        return at.map(({ home, ...a }) => {
+            const x = Math.round(a.x * 10) / 10;
+            const y = Math.round(a.y * 10) / 10;
+            return { ...a, x, y, lon: Island.lon(x), lat: Island.lat(y) };
+        });
     },
 
     // Areas without a forecast are plain dots
     draw(areas, marked) {
-        const svg = (tag, attributes) => {
+        const svg = (tag, attributes, text) => {
             const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
             Object.entries(attributes).forEach(([key, value]) => node.setAttribute(key, value));
+            if (text) node.textContent = text;
             return node;
         };
         const at = this.spread(areas);
-        const map = svg('svg', { viewBox: `0 0 ${this.WIDTH} ${this.HEIGHT}`, role: 'img', 'aria-label': areas.some(a => a.text)
+        const map = svg('svg', { viewBox: `0 0 ${Island.WIDTH} ${Island.HEIGHT}`, role: 'img', 'aria-label': areas.some(a => a.text)
             ? `Map of ${areas.length} forecast areas with weather icons. The list below says the same.`
             : `Map of ${areas.length} forecast areas, with no forecast to show.` });
-        const land = svg('g', { class: 'land' });
-        at.forEach(({ x, y }) => land.append(svg('circle', { cx: x, cy: y, r: 25 })));
-        map.append(land);
+        const island = svg('g', { transform: 'scale(.1)', 'fill-rule': 'evenodd' });
+        ['land', 'lakes', 'borders', 'roads'].forEach(part => island.append(svg('path', { class: part, d: Island[part] })));
+        map.append(island);
+        Island.names.forEach(([name, x, y, anchor]) => map.append(svg('text', { x, y, 'text-anchor': anchor, class: 'sea-name' }, name)));
         // The line under the map names the marked area: a label here would cover the icons around it
         const mark = at.find(a => a.name === marked);
         if (mark) map.append(svg('circle', { cx: mark.x, cy: mark.y, r: mark.size / 2 + 2.5, class: 'ring' }));
@@ -312,12 +319,13 @@ const DotMap = {
     }
 };
 
-// The street map, from Leaflet and OpenStreetMap. It opens on the whole island.
+// The street map, from Leaflet and OpenStreetMap, for when the user asks for it. It opens on the
+// whole island.
 const StreetMap = {
     ISLAND: [[1.2, 103.6], [1.475, 104.06]],
     WHOLE: 10,           // up to this zoom the island is small, and so are the icons
 
-    open: true,          // whether it is shown, and not the simple map
+    open: false,         // whether it is shown, and not the simple map
     problem: '',         // why it can't be shown
     map: null,
     markers: {},
@@ -327,7 +335,7 @@ const StreetMap = {
     render(areas) {
         if (this.open && !this.map) this.create();
         $('weather-map').classList.toggle('hidden', !this.open);
-        $('dot-map').classList.toggle('hidden', this.open);
+        $('simple-map').classList.toggle('hidden', this.open);
         $('toggle-map').textContent = this.open ? 'Simple map' : 'Street map';
         if (this.open) this.update(areas);
     },
