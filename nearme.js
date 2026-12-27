@@ -2,9 +2,6 @@
 The top of the page: the weather and live readings for the user's own place.
 */
 const NearMe = (() => {
-    const PSI_BANDS = [[50, 'Good'], [100, 'Moderate'], [200, 'Unhealthy'], [300, 'Very unhealthy'], [Infinity, 'Hazardous']];
-    // 1-hour PM2.5 in µg/m³: https://www.moh.gov.sg/others/haze/
-    const PM25_BANDS = [[55, 'Normal'], [150, 'Elevated'], [250, 'High'], [Infinity, 'Very high']];
     const UV_BANDS = [[2, 'Low'], [5, 'Moderate'], [7, 'High'], [10, 'Very high'], [Infinity, 'Extreme']];
 
     // Where data.gov.sg places the five regions of the 24-hour forecast, which doesn't say itself
@@ -211,11 +208,11 @@ const NearMe = (() => {
                 note: `${rain.minutes || 5} min to ${Time.clock(rain.time)}`, timed: true, time: rain.time, old: rain.old
             }),
             reading('pm25', 'PM2.5 now', pm25 && {
-                value: String(pm25.value), note: `${band(PM25_BANDS, pm25.value)}, µg/m³`,
+                value: String(pm25.value), note: `${Haze.pm25Name(pm25.value)}, µg/m³`,
                 time: pm25.time, old: pm25.old
             }),
             reading('psi', 'PSI', psi && {
-                value: String(psi.value), note: `${band(PSI_BANDS, psi.value)}, 24 hours`,
+                value: String(psi.value), note: `${Haze.psiName(psi.value)}, past 24 hours`,
                 time: psi.time, old: psi.old
             }),
             reading('uv', 'UV index', isUvNight()
@@ -241,7 +238,7 @@ const NearMe = (() => {
         ]);
         help.open = helpOpen;
         help.addEventListener('toggle', () => { helpOpen = help.open; });
-        return [list, help];
+        return [list, ...Haze.advice(pm25, psi), help];
     }
 
     function render() {

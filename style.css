@@ -13,6 +13,7 @@ UI layer added using Kiro CLI, completed on 28 Dec 2025. Reviewed end to end wit
     --land: #edf0f2;
     --accent: #0b63b5;
     --warning: #9a4a00;
+    --danger: #b3261e;
     --cloud: #75828e;
     --cloud-medium: #566370;
     --cloud-heavy: #2c3844;
@@ -35,6 +36,7 @@ UI layer added using Kiro CLI, completed on 28 Dec 2025. Reviewed end to end wit
     --land: #202a33;
     --accent: #7cbcff;
     --warning: #ffb166;
+    --danger: #ff9086;
     --cloud: #85929e;
     --cloud-medium: #b4c0cb;
     --cloud-heavy: #eef3f7;
@@ -125,6 +127,7 @@ button {
 .i-haze { stroke: var(--haze); stroke-width: 2.8; }
 .i-wind { stroke: var(--wind); stroke-width: 2.4; }
 .i-line { stroke: currentColor; stroke-width: 1.8; }
+.i-cut { stroke: var(--top); stroke-width: 2.2; }
 
 /* ---- Page ---- */
 
@@ -423,6 +426,59 @@ option {
 
 .help ul {
     margin: 0 0 8px 18px;
+}
+
+.help h3 {
+    margin: 14px 0 2px;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.help summary + h3 {
+    margin-top: 0;
+}
+
+.help p + p {
+    margin-top: 8px;
+}
+
+.help a,
+.footnote a {
+    color: var(--accent);
+}
+
+/* ---- Haze advice: the icon says how serious it is by its shape as well as its colour ---- */
+
+.haze {
+    display: flex;
+    gap: 10px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid color-mix(in srgb, var(--ink) 15%, transparent);
+    font-size: 15px;
+}
+
+.haze > .icon { color: var(--wind); }
+.haze.care > .icon { color: var(--warning); }
+.haze.alert > .icon,
+.haze.stop > .icon { color: var(--danger); }
+
+.haze + .help {
+    margin-top: 0;
+}
+
+.haze ~ .help + .help {
+    margin-top: 0;
+}
+
+a.mark {
+    padding: 8px 5px 8px 2px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.haze a.mark {
+    color: var(--accent);
 }
 
 .help summary {
