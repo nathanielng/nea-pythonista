@@ -10,10 +10,17 @@ UI layer added using Kiro CLI, completed on 28 Dec 2025. Reviewed end to end wit
     --ink: #17212b;
     --muted: #55626e;
     --line: #dde3e8;
-    --land: #edf0f2;
+    --land: #f3f2ec;
+    --sea: #dceaf5;
+    --coast: #a9b7c2;
+    --water: #bcd8ee;
+    --border: #d5d2c6;
+    --road: #e9c98a;
     --accent: #0b63b5;
     --warning: #9a4a00;
+    --danger: #b3261e;
     --cloud: #75828e;
+    --shade: 74%;
     --cloud-medium: #566370;
     --cloud-heavy: #2c3844;
     --rain: #2b7cd3;
@@ -32,10 +39,17 @@ UI layer added using Kiro CLI, completed on 28 Dec 2025. Reviewed end to end wit
     --ink: #eaf0f5;
     --muted: #a5b2be;
     --line: #2b3640;
-    --land: #202a33;
+    --land: #232d36;
+    --sea: #15202b;
+    --coast: #465665;
+    --water: #1b3a55;
+    --border: #3a4854;
+    --road: #756639;
     --accent: #7cbcff;
     --warning: #ffb166;
+    --danger: #ff9086;
     --cloud: #85929e;
+    --shade: 82%;
     --cloud-medium: #b4c0cb;
     --cloud-heavy: #eef3f7;
     --rain: #5aa5f0;
@@ -124,7 +138,31 @@ button {
 .i-bolt { fill: var(--sun); stroke: var(--behind, var(--page)); stroke-width: 1.6; paint-order: stroke; }
 .i-haze { stroke: var(--haze); stroke-width: 2.8; }
 .i-wind { stroke: var(--wind); stroke-width: 2.4; }
+
+/* The detailed weather icons: each cloud has a body, a lit top and a shaded base */
+.i-puff, .i-far { --body: var(--cloud); }
+.i-puff.medium, .i-far.medium { --body: var(--cloud-medium); }
+.i-puff.heavy, .i-far.heavy { --body: var(--cloud-heavy); }
+.i-body { fill: var(--body); stroke: var(--behind, var(--page)); stroke-width: 1.4; paint-order: stroke; }
+.i-far { fill: color-mix(in srgb, var(--body) 82%, var(--ink)); }
+.i-shade { fill: color-mix(in srgb, var(--body) var(--shade), #000); }
+.i-light { stroke: color-mix(in srgb, var(--body) 45%, #fff); stroke-width: 1.5; }
+.i-drop { fill: var(--rain); }
+.i-drop.medium { fill: var(--rain-medium); }
+.i-drop.heavy { fill: var(--rain-heavy); }
+.i-glint { stroke: rgb(255 255 255 / 75%); stroke-width: .7; }
+.i-spark { fill: color-mix(in srgb, var(--sun) 40%, #fff); }
+.i-rays { fill: var(--sun); stroke: var(--sun); stroke-width: .8; }
+.i-glow { stroke: color-mix(in srgb, var(--sun) 40%, #fff); stroke-width: 1.2; }
+.i-star { fill: var(--moon); }
+.i-crater { fill: color-mix(in srgb, var(--moon) 72%, #000); }
+.i-wave { stroke-width: 2.4; }
+.i-thin { stroke-width: 1.8; }
+/* Too small to see the finest parts: on the maps and in the lists */
+.i-fine { display: none; }
+.hero .i-fine { display: inline; }
 .i-line { stroke: currentColor; stroke-width: 1.8; }
+.i-cut { stroke: var(--top); stroke-width: 2.2; }
 
 /* ---- Page ---- */
 
@@ -399,6 +437,11 @@ option {
     color: var(--muted);
 }
 
+.reading .alert {
+    color: var(--rain-medium);
+    font-weight: 600;
+}
+
 .reading .value {
     font-size: 22px;
     font-weight: 600;
@@ -418,6 +461,59 @@ option {
 
 .help ul {
     margin: 0 0 8px 18px;
+}
+
+.help h3 {
+    margin: 14px 0 2px;
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.help summary + h3 {
+    margin-top: 0;
+}
+
+.help p + p {
+    margin-top: 8px;
+}
+
+.help a,
+.footnote a {
+    color: var(--accent);
+}
+
+/* ---- Haze advice: the icon says how serious it is by its shape as well as its colour ---- */
+
+.haze {
+    display: flex;
+    gap: 10px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid color-mix(in srgb, var(--ink) 15%, transparent);
+    font-size: 15px;
+}
+
+.haze > .icon { color: var(--wind); }
+.haze.care > .icon { color: var(--warning); }
+.haze.alert > .icon,
+.haze.stop > .icon { color: var(--danger); }
+
+.haze + .help {
+    margin-top: 0;
+}
+
+.haze ~ .help + .help {
+    margin-top: 0;
+}
+
+a.mark {
+    padding: 8px 5px 8px 2px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.haze a.mark {
+    color: var(--accent);
 }
 
 .help summary {
@@ -445,7 +541,32 @@ option {
     cursor: pointer;
 }
 
-.land { fill: var(--land); }
+.simple-map {
+    position: relative;
+    overflow: hidden;
+    border-radius: 10px;
+    background: var(--sea);
+}
+
+.map-credit {
+    position: absolute;
+    right: 4px;
+    bottom: 0;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+/* Small to read, but with room around it for a finger */
+.map-credit a {
+    padding: 10px 2px 4px;
+    color: inherit;
+}
+
+.land { fill: var(--land); stroke: var(--coast); stroke-width: 6; }
+.lakes { fill: var(--water); }
+.borders { fill: var(--border); }
+.roads { fill: var(--road); }
+.sea-name { fill: var(--muted); font-size: 10.5px; }
 
 .dot-map { --behind: var(--land); }
 .now { --behind: var(--top); }
@@ -543,20 +664,24 @@ option {
     color: var(--accent);
 }
 
+.map-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 16px;
+    margin-left: auto;
+}
+
 .map-foot {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 0 12px;
     font-size: 15px;
 }
 
 .map-foot button {
     flex: none;
-}
-
-.map-foot span {
-    flex: 1;
 }
 
 #map-note:not(:empty) {

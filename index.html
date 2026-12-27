@@ -39,13 +39,19 @@
             <p id="two-hour-status" class="status" role="status"></p>
             <div id="two-hour-summary"></div>
             <div id="two-hour-body">
-                <div id="dot-map" class="dot-map"></div>
+                <div id="simple-map" class="simple-map">
+                    <div id="dot-map" class="dot-map"></div>
+                    <p class="map-credit">© <a href="https://openmaptiles.org">OpenMapTiles</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors</p>
+                </div>
                 <div id="weather-map" class="weather-map hidden"></div>
                 <div id="building-map" class="building-map hidden"></div>
                 <div class="map-foot">
                     <span id="map-caption" role="status"></span>
-                    <button id="toggle-3d" class="text-button">3D buildings</button>
-                    <button id="toggle-map" class="text-button">Simple map</button>
+                    <div class="map-buttons">
+                        <button id="toggle-icons" class="text-button">Simple icons</button>
+                        <button id="toggle-map" class="text-button">Street map</button>
+                        <button id="toggle-3d" class="text-button">3D buildings</button>
+                    </div>
                 </div>
                 <p id="map-note" class="small"></p>
                 <div id="groups"></div>
@@ -81,9 +87,11 @@
     <div id="toast" class="toast" role="status"></div>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="icons.js"></script>
     <script src="feeds.js"></script>
+    <script src="icons.js"></script>
+    <script src="haze.js"></script>
     <script src="nearme.js"></script>
+    <script src="island.js"></script>
     <script src="buildings.js"></script>
     <script src="script.js"></script>
 </body>

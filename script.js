@@ -95,14 +95,18 @@ const Missing = {
     },
 
     start() {
-        const note = make('div', 'footnote');
-        note.id = 'footnote';
-        note.tabIndex = -1;
-        document.querySelector('footer').prepend(note);
+        document.querySelector('footer').prepend(...['footnote', 'haze-note'].map(id => {
+            const note = make('div', 'footnote');
+            note.id = id;
+            note.tabIndex = -1;
+            return note;
+        }));
         // Goes to the footnote without changing the page's address
         document.addEventListener('click', event => {
-            if (!event.target.closest('.missing')) return;
+            const link = event.target.closest('.missing, .mark');
+            if (!link) return;
             event.preventDefault();
+            const note = $(link.hash.slice(1));
             note.focus({ preventScroll: true });
             note.scrollIntoView({ block: 'center' });
         });
@@ -243,19 +247,27 @@ const TwoHour = {
     }
 };
 
-// A small map of the areas, each with its weather icon. The land is only a soft shape around them,
-// not the coastline.
+// The simple map: the island, drawn by the page itself, with each area's weather icon at the place
+// that NEA gives for it. The borders are OpenStreetMap's. NEA gives none for its areas, so the land
+// isn't coloured by forecast.
 const DotMap = {
-    WIDTH: 360,
-    HEIGHT: 238,
-
     // Some areas in the middle are closer together than an icon is wide. Those are moved apart a
-    // little, each as far as the other, so that every icon can be read.
+    // little, each as far as the other, so that every icon can be read. In between, each is drawn
+    // back towards its own place, so none goes further than it has to.
     spread(areas) {
-        const at = areas.map(a => ({ ...a, x: (a.lon - 103.612) * 760, y: (1.473 - a.lat) * 800, size: a.text ? mapIconSize(a.text) : 8 }));
-        for (let round = 0; round < 80; round++) {
+        const at = areas.map(a => {
+            const home = { x: Island.x(a.lon), y: Island.y(a.lat) };
+            return { ...a, ...home, home, size: a.text ? mapIconSize(a.text) : 8 };
+        });
+        for (let round = 0; round < 160; round++) {
+            if (round < 100) {
+                at.forEach(a => {
+                    a.x += (a.home.x - a.x) * 0.1;
+                    a.y += (a.home.y - a.y) * 0.1;
+                });
+            }
             at.forEach((a, i) => at.slice(i + 1).forEach(b => {
-                const need = (a.size + b.size) / 2 + 1.5;
+                const need = (a.size + b.size) / 2 + 1;
                 const dx = b.x - a.x;
                 const dy = b.y - a.y;
                 const away = Math.hypot(dx, dy) || 1;
@@ -266,31 +278,30 @@ const DotMap = {
                 b.x += dx * push;
                 b.y += dy * push;
             }));
-            at.forEach(a => {
-                a.x = Math.min(this.WIDTH - 15, Math.max(15, a.x));
-                a.y = Math.min(this.HEIGHT - 15, Math.max(15, a.y));
-            });
         }
-        return at.map(a => ({
-            ...a, x: Math.round(a.x * 10) / 10, y: Math.round(a.y * 10) / 10,
-            lon: a.x / 760 + 103.612, lat: 1.473 - a.y / 800
-        }));
+        return at.map(({ home, ...a }) => {
+            const x = Math.round(a.x * 10) / 10;
+            const y = Math.round(a.y * 10) / 10;
+            return { ...a, x, y, lon: Island.lon(x), lat: Island.lat(y) };
+        });
     },
 
     // Areas without a forecast are plain dots
     draw(areas, marked) {
-        const svg = (tag, attributes) => {
+        const svg = (tag, attributes, text) => {
             const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
             Object.entries(attributes).forEach(([key, value]) => node.setAttribute(key, value));
+            if (text) node.textContent = text;
             return node;
         };
         const at = this.spread(areas);
-        const map = svg('svg', { viewBox: `0 0 ${this.WIDTH} ${this.HEIGHT}`, role: 'img', 'aria-label': areas.some(a => a.text)
+        const map = svg('svg', { viewBox: `0 0 ${Island.WIDTH} ${Island.HEIGHT}`, role: 'img', 'aria-label': areas.some(a => a.text)
             ? `Map of ${areas.length} forecast areas with weather icons. The list below says the same.`
             : `Map of ${areas.length} forecast areas, with no forecast to show.` });
-        const land = svg('g', { class: 'land' });
-        at.forEach(({ x, y }) => land.append(svg('circle', { cx: x, cy: y, r: 25 })));
-        map.append(land);
+        const island = svg('g', { transform: 'scale(.1)', 'fill-rule': 'evenodd' });
+        ['land', 'lakes', 'borders', 'roads'].forEach(part => island.append(svg('path', { class: part, d: Island[part] })));
+        map.append(island);
+        Island.names.forEach(([name, x, y, anchor]) => map.append(svg('text', { x, y, 'text-anchor': anchor, class: 'sea-name' }, name)));
         // The line under the map names the marked area: a label here would cover the icons around it
         const mark = at.find(a => a.name === marked);
         if (mark) map.append(svg('circle', { cx: mark.x, cy: mark.y, r: mark.size / 2 + 2.5, class: 'ring' }));
@@ -301,27 +312,24 @@ const DotMap = {
                 return;
             }
             const icon = svg('svg', { x: a.x - a.size / 2, y: a.y - a.size / 2, width: a.size, height: a.size, viewBox: '0 0 24 24', class: 'spot', 'data-area': a.name });
-            icon.innerHTML = Icons.shapes[weatherKind(a.text).icon];
+            icon.innerHTML = Icons.shape(weatherKind(a.text).icon);
             map.append(icon);
         });
         return map;
     }
 };
 
-// Which of the three maps is shown: the street map, the one with 3D buildings, or the simple one
+// Which of the three maps is shown: the simple one, the street map, or the one with 3D buildings
 const Maps = {
-    view: 'street',
+    view: 'simple',
     message: '',         // why the map that was asked for isn't there, or that it is on its way
 
     render(areas) {
-        if (this.view === 'street' && !StreetMap.map && !StreetMap.create()) {
-            this.view = 'simple';
-            this.message = 'The street map couldn’t load, so this is the simple one.';
-        }
+        if (this.view === 'street' && !StreetMap.map && !StreetMap.create()) this.fail('street');
         const { view } = this;
+        $('simple-map').classList.toggle('hidden', view !== 'simple');
         $('weather-map').classList.toggle('hidden', view !== 'street');
         $('building-map').classList.toggle('hidden', view !== '3d');
-        $('dot-map').classList.toggle('hidden', view !== 'simple');
         $('toggle-map').textContent = view === 'simple' ? 'Street map' : 'Simple map';
         $('toggle-3d').textContent = view === '3d' ? 'Street map' : '3D buildings';
         $('map-note').textContent = view === '3d' && !this.message
@@ -330,11 +338,16 @@ const Maps = {
         if (view === '3d') Buildings.update(areas);
     },
 
+    fail(view) {
+        this.view = 'simple';
+        this.message = `The ${view === '3d' ? '3D' : 'street'} map couldn’t load, so this is the simple one.`;
+    },
+
     go(view, message = '') {
         this.view = view;
         this.message = message;
         TwoHour.render();
-        if (view === 'street') StreetMap.map?.invalidateSize();
+        if (this.view === 'street') StreetMap.map.invalidateSize();
     },
 
     async go3d() {
@@ -349,7 +362,9 @@ const Maps = {
         } catch (error) {
             console.error('3D map failed:', error);
             Buildings.close();
-            if (this.view === '3d') this.go('street', 'The 3D map couldn’t load, so this is the street map.');
+            if (this.view !== '3d') return;
+            this.fail('3d');
+            TwoHour.render();
         }
     },
 
@@ -364,7 +379,8 @@ const Maps = {
     }
 };
 
-// The street map, from Leaflet and OpenStreetMap. It opens on the whole island.
+// The street map, from Leaflet and OpenStreetMap, for when the user asks for it. It opens on the
+// whole island.
 const StreetMap = {
     ISLAND: [[1.2, 103.6], [1.475, 104.06]],
     WHOLE: 10,           // up to this zoom the island is small, and so are the icons
@@ -389,7 +405,9 @@ const StreetMap = {
             // Every part of the map has failed. Leaflet has to finish this event before the map can go.
             setTimeout(() => {
                 this.remove();
-                if (Maps.view === 'street') Maps.go('simple', 'The street map couldn’t load, so this is the simple one.');
+                if (Maps.view !== 'street') return;
+                Maps.fail('street');
+                TwoHour.render();
             });
         }).addTo(this.map);
         this.map.on('zoomend', () => TwoHour.render());
@@ -411,7 +429,7 @@ const StreetMap = {
         // Drawing the same markers again would close a popup that is open
         const place = NearMe.place();
         const whole = this.map.getZoom() <= this.WHOLE;
-        const state = JSON.stringify([areas, place, whole]);
+        const state = JSON.stringify([areas, place, whole, Icons.sets.detailed]);
         if (state === this.drawnFor) return;
         this.drawnFor = state;
         const opened = Object.keys(this.markers).find(name => this.markers[name].isPopupOpen());
@@ -584,11 +602,13 @@ const Refresh = {
 // ---- The page as a whole ----
 
 function renderPage() {
+    $('toggle-icons').textContent = Icons.sets.detailed ? 'Simple icons' : 'Detailed icons';
     NearMe.render();
     TwoHour.render();
     Today.render();
     FourDay.render();
     Missing.render();
+    Haze.render();
     $('refresh').classList.toggle('busy', Object.values(Feeds.all).some(feed => feed.loading));
     Refresh.answer();
 }
@@ -608,6 +628,10 @@ document.addEventListener('DOMContentLoaded', () => {
     TwoHour.start();
     $('refresh').append(Icons.draw('refresh'));
     $('refresh').addEventListener('click', () => Refresh.press());
+    $('toggle-icons').addEventListener('click', () => {
+        Icons.sets.toggle();
+        renderPage();
+    });
     Maps.start();
     Feeds.onChange = name => {
         // The first list of areas can bring back the saved area, which needs readings

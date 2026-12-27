@@ -118,7 +118,7 @@ const Buildings = (() => {
             map.setStyle(STYLE[theme], { diff: false });
         }
         const place = NearMe.place();
-        const state = JSON.stringify([areas, place]);
+        const state = JSON.stringify([areas, place, Icons.sets.detailed]);
         if (state === drawnFor) return;
         const moved = drawnFor && place && JSON.stringify(JSON.parse(drawnFor)[1]) !== JSON.stringify(place);
         drawnFor = state;
