@@ -19,10 +19,14 @@ UI layer added using Kiro CLI, completed on 28 Dec 2025. Reviewed end to end wit
     --accent: #0b63b5;
     --warning: #9a4a00;
     --danger: #b3261e;
-    --cloud: #75828e;
-    --shade: 74%;
-    --cloud-medium: #566370;
-    --cloud-heavy: #2c3844;
+    --needle: #566370;
+    --cloud-edge: #64809b;
+    --cloud: #ffffff;
+    --cloud-light: #d0d7de;
+    --cloud-medium: #bac3cc;
+    --cloud-heavy: #a4aeb9;
+    --cloud-storm: #8c98a5;
+    --cloud-storm-heavy: #748290;
     --rain: #2b7cd3;
     --rain-medium: #1558b0;
     --rain-heavy: #0a3f8c;
@@ -48,10 +52,14 @@ UI layer added using Kiro CLI, completed on 28 Dec 2025. Reviewed end to end wit
     --accent: #7cbcff;
     --warning: #ffb166;
     --danger: #ff9086;
-    --cloud: #85929e;
-    --shade: 82%;
-    --cloud-medium: #b4c0cb;
-    --cloud-heavy: #eef3f7;
+    --needle: #b4c0cb;
+    --cloud-edge: initial;
+    --cloud: #f7fbff;
+    --cloud-light: #cdd5dc;
+    --cloud-medium: #b8c2cb;
+    --cloud-heavy: #a3afba;
+    --cloud-storm: #909eac;
+    --cloud-storm-heavy: #7f8e9d;
     --rain: #5aa5f0;
     --rain-medium: #7fbcff;
     --rain-heavy: #9fd0ff;
@@ -123,11 +131,19 @@ button {
     fill: none;
     stroke-linecap: round;
     stroke-linejoin: round;
+    overflow: visible;
 }
 
-.i-cloud { fill: var(--cloud); }
-.i-cloud.medium { fill: var(--cloud-medium); }
-.i-cloud.heavy { fill: var(--cloud-heavy); }
+/* Clouds: white when dry, grey with rain, darkest with thunder. The edge keeps white clear of a light page;
+   in dark mode there is none, only a gap in the colour of what is behind. */
+.icon, .spot { --body: var(--cloud); }
+.light { --body: var(--cloud-light); }
+.medium { --body: var(--cloud-medium); }
+.heavy { --body: var(--cloud-heavy); }
+.storm { --body: var(--cloud-storm); }
+.heavy.storm { --body: var(--cloud-storm-heavy); }
+.i-cloud, .i-body, .i-far { fill: var(--body); stroke: var(--cloud-edge, var(--behind, var(--page))); stroke-width: 1.8; paint-order: stroke; }
+.hero .i-cloud, .hero .i-body, .hero .i-far { stroke-width: 1; }
 .i-rain { stroke: var(--rain); stroke-width: 2.8; }
 .i-rain.medium { stroke: var(--rain-medium); }
 .i-rain.heavy { stroke: var(--rain-heavy); }
@@ -141,13 +157,9 @@ button {
 .i-haze { stroke: var(--haze); stroke-width: 2.8; }
 .i-wind { stroke: var(--wind); stroke-width: 2.4; }
 
-/* The detailed weather icons: each cloud has a body, a lit top and a shaded base */
-.i-puff, .i-far { --body: var(--cloud); }
-.i-puff.medium, .i-far.medium { --body: var(--cloud-medium); }
-.i-puff.heavy, .i-far.heavy { --body: var(--cloud-heavy); }
-.i-body { fill: var(--body); stroke: var(--behind, var(--page)); stroke-width: 1.4; paint-order: stroke; }
-.i-far { fill: color-mix(in srgb, var(--body) 82%, var(--ink)); }
-.i-shade { fill: color-mix(in srgb, var(--body) var(--shade), #000); }
+/* The detailed weather icons: each cloud has a body, a lit top and a base shaded in soft blue */
+.i-far { fill: color-mix(in srgb, var(--body) 84%, #4a74a0); }
+.i-shade { fill: color-mix(in srgb, var(--body) 70%, #4a74a0); }
 .i-light { stroke: color-mix(in srgb, var(--body) 45%, #fff); stroke-width: 1.5; }
 .i-drop { fill: var(--rain); }
 .i-drop.medium { fill: var(--rain-medium); }
@@ -586,8 +598,8 @@ a.mark {
 .tick.main { stroke: var(--ink); stroke-width: 2; }
 .compass text { fill: var(--ink); font-size: 13px; font-weight: 650; text-anchor: middle; }
 .compass text.north { fill: var(--danger); }
-.point { fill: var(--cloud-medium); }
-.point .lit { fill: color-mix(in srgb, var(--cloud-medium) 45%, var(--page)); }
+.point { fill: var(--needle); }
+.point .lit { fill: color-mix(in srgb, var(--needle) 45%, var(--page)); }
 .point.north { fill: var(--danger); }
 .point.north .lit { fill: color-mix(in srgb, var(--danger) 60%, var(--page)); }
 .pin { fill: var(--page); stroke: var(--ink); }
