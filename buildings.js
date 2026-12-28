@@ -118,7 +118,7 @@ const Buildings = (() => {
             map.setStyle(STYLE[theme], { diff: false });
         }
         const place = NearMe.place();
-        const state = JSON.stringify([areas, place, Icons.sets.detailed]);
+        const state = JSON.stringify([areas, place, Icons.sets.detailed, Compass.on]);
         if (state === drawnFor) return;
         const moved = drawnFor && place && JSON.stringify(JSON.parse(drawnFor)[1]) !== JSON.stringify(place);
         drawnFor = state;
@@ -139,6 +139,11 @@ const Buildings = (() => {
         });
         if (place && (place.gps || !areas.some(a => a.name === place.name))) {
             add(make('div', 'here'), place, make('div', '', place.gps ? 'You are here' : place.name));
+        }
+        // Lies on the ground, so that it stays right when the user turns or tips the map
+        if (place && Compass.on) {
+            markers.push(new gl.Marker({ element: Compass.fanMarker(), rotationAlignment: 'map', pitchAlignment: 'map' })
+                .setLngLat([place.lon, place.lat]).addTo(map));
         }
         if (moved) map.jumpTo({ center: [place.lon, place.lat], zoom: Math.max(map.getZoom(), 14.8) });
     }

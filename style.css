@@ -134,6 +134,8 @@ button {
 .i-sun { fill: var(--sun); }
 .i-ray { stroke: var(--sun); stroke-width: 2.2; }
 .i-moon { fill: var(--moon); }
+.i-edge { stroke: var(--behind, var(--page)); stroke-width: 2; paint-order: stroke; }
+.i-north { fill: var(--danger); }
 /* The edge keeps the lightning apart from its cloud */
 .i-bolt { fill: var(--sun); stroke: var(--behind, var(--page)); stroke-width: 1.6; paint-order: stroke; }
 .i-haze { stroke: var(--haze); stroke-width: 2.8; }
@@ -336,9 +338,18 @@ h1 {
     border-radius: 50%;
 }
 
+.round.hidden {
+    display: none;
+}
+
 .round .icon {
     width: 22px;
     height: 22px;
+}
+
+/* The title needs the room on a narrow phone */
+.bar {
+    gap: 0;
 }
 
 .bar .round:last-child {
@@ -350,8 +361,18 @@ h1 {
     color: var(--accent);
 }
 
-.place .round.on {
+.round.on {
     background: var(--page);
+}
+
+#sky-link .icon {
+    width: 28px;
+    height: 28px;
+}
+
+#compass-toggle .icon {
+    width: 24px;
+    height: 24px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -543,6 +564,53 @@ a.mark {
 .sun-line .more {
     margin-left: auto;
     color: var(--accent);
+}
+
+/* ---- The compass ---- */
+
+.compass:not(.hidden) {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin: 4px 0 16px;
+}
+
+#compass-dial {
+    flex: none;
+    width: 124px;
+    height: 124px;
+}
+
+.card { fill: var(--page); stroke: var(--coast); stroke-width: 1.5; }
+.tick { stroke: var(--muted); stroke-width: 1.2; }
+.tick.main { stroke: var(--ink); stroke-width: 2; }
+.compass text { fill: var(--ink); font-size: 13px; font-weight: 650; text-anchor: middle; }
+.compass text.north { fill: var(--danger); }
+.point { fill: var(--cloud-medium); }
+.point .lit { fill: color-mix(in srgb, var(--cloud-medium) 45%, var(--page)); }
+.point.north { fill: var(--danger); }
+.point.north .lit { fill: color-mix(in srgb, var(--danger) 60%, var(--page)); }
+.pin { fill: var(--page); stroke: var(--ink); }
+.ahead { fill: var(--accent); stroke: var(--top); stroke-width: 1.5; }
+
+/* On the maps: what is in front of the user */
+.facing {
+    fill: var(--accent);
+    fill-opacity: 0.4;
+    stroke: var(--accent);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+
+.facing.hidden {
+    display: none;
+}
+
+.fan {
+    width: 120px;
+    height: 120px;
+    pointer-events: none;
 }
 
 /* ---- Next 2 hours ---- */
@@ -962,7 +1030,8 @@ summary.line::after {
 
     .bar,
     .place,
-    .now .note {
+    .now .note,
+    .compass {
         grid-column: 1 / -1;
     }
 

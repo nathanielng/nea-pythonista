@@ -17,6 +17,8 @@
         <section id="now" class="now" aria-labelledby="title">
             <div class="bar">
                 <h1 id="title">Singapore Weather</h1>
+                <a id="sky-link" class="round" href="sun-moon.html" aria-label="Sun and moon"></a>
+                <button id="compass-toggle" class="round hidden" aria-label="Compass" aria-pressed="false"></button>
                 <button id="refresh" class="round" aria-label="Refresh"></button>
                 <button id="theme-toggle" class="round" aria-label="Dark mode"></button>
             </div>
@@ -27,6 +29,15 @@
                 </select>
             </div>
             <p id="now-message" class="note" role="status"></p>
+            <p id="compass-note" class="note" role="status"></p>
+            <div id="compass" class="compass hidden">
+                <div id="compass-dial"></div>
+                <div>
+                    <div class="muted">You are facing</div>
+                    <div><span id="compass-way" class="sky"></span> <span id="compass-degrees" class="muted"></span></div>
+                    <div id="compass-hint" class="small"></div>
+                </div>
+            </div>
             <div id="now-hero"></div>
             <div id="now-readings"></div>
             <div id="sun-line"></div>
@@ -93,6 +104,7 @@
     <script src="haze.js"></script>
     <script src="vendor/suncalc.js"></script>
     <script src="sky.js"></script>
+    <script src="compass.js"></script>
     <script src="nearme.js"></script>
     <script src="island.js"></script>
     <script src="buildings.js"></script>

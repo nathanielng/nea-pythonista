@@ -11,6 +11,8 @@ const Icons = (() => {
         `<path class="i-cloud ${kind}" ${move && `transform="${move}"`} d="M6.4 15a4.4 4.4 0 0 1-.7-8.74A6.3 6.3 0 0 1 17.9 7.3 3.9 3.9 0 0 1 17.6 15z"/>`;
     const drops = (kind, ...at) => `<path class="i-rain ${kind}" d="${at.map(x => `M${x} 18l-1.4 4`).join('')}"/>`;
     const bolt = '<path class="i-bolt" d="M13.6 9.6 8.4 17h3.4l-1.6 6.4 6.8-8.6h-3.6l2-5.2z"/>';
+    // The moon next to the sun, with an edge that keeps the two apart
+    const crescent = '<path class="i-moon i-edge" d="M22.6 17.9A6.7 6.7 0 1 1 15 9.4a5.4 5.4 0 0 0 7.6 8.5z"/>';
     const behind = 'translate(-1.4 6.2) scale(.92)';
     const shapes = {
         'storm-heavy': cloud('heavy') + drops('heavy', 6.4, 20) + bolt,
@@ -30,6 +32,8 @@ const Icons = (() => {
         alert: '<path fill="currentColor" class="i-line" d="M12 3.4 2.6 20h18.8z"/><path class="i-cut" d="M12 9.6v4.6M12 17v.2"/>',
         stop: '<path fill="currentColor" class="i-line" d="M8.3 3h7.4L21 8.3v7.4L15.7 21H8.3L3 15.7V8.3z"/><path class="i-cut" d="m8.7 8.7 6.6 6.6M15.3 8.7l-6.6 6.6"/>',
         locate: '<circle class="i-line" cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/><path class="i-line" d="M12 2.5V6M12 18v3.5M2.5 12H6M18 12h3.5"/>',
+        compass: '<circle class="i-line" cx="12" cy="12" r="9.6"/><path class="i-line i-thin" d="M12 2.6v1.6M12 19.8v1.6M2.6 12h1.6M19.8 12h1.6"/><path class="i-north" d="M16.8 7.2 13.9 13.9 10.1 10.1z"/><path fill="currentColor" d="M7.2 16.8 10.1 10.1l3.8 3.8z"/>',
+        sky: '<circle class="i-sun" cx="9" cy="9" r="4"/><path class="i-ray" d="M9 1.4v1.4M1.4 9h1.4M3.6 3.6l1 1M14.4 3.6l-1 1M3.6 14.4l1-1"/>' + crescent,
         refresh: '<path class="i-line" d="M19.5 12a7.5 7.5 0 1 1-2.3-5.4M19.8 3.4v4h-4"/>',
         dark: '<path class="i-line" d="M19.5 14.6A8 8 0 1 1 10 4.5a6.4 6.4 0 0 0 9.5 10.1z"/>',
         light: '<circle class="i-line" cx="12" cy="12" r="4.2"/><path class="i-line" d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>'
@@ -67,6 +71,7 @@ const Icons = (() => {
         partly: sun(16, 8, .78) + lit('', small),
         partlyNight: '<path class="i-moon" d="M22.4 10.2a6 6 0 1 1-7-8.2 4.9 4.9 0 0 0 7 8.2z"/>' + star(20.6, 3.8, 1.9) + lit('', small),
         fair: sun(12, 12, 1),
+        sky: sun(8.8, 8.8, .8) + crescent + star(20.4, 5.2, 2.6) + star(21.6, 11, 1.4),
         night: '<path class="i-moon" d="M20 14.8A8.4 8.4 0 1 1 10 4.2a6.8 6.8 0 0 0 10 10.6z"/><g class="i-crater i-fine"><circle cx="6.8" cy="12.6" r="1.2"/><circle cx="11.2" cy="18.4" r="1"/><circle cx="7.6" cy="16.6" r=".6"/></g>' + star(17.2, 6.6, 2.8) + star(21.3, 11, 1.5)
     };
 
