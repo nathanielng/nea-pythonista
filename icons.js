@@ -2,7 +2,8 @@
 The page's icons, all drawn here so that they look the same on every device.
 Weather icons take their colours from style.css (.i-cloud, .i-sun and so on). The same ones are
 used on the maps, where they are about 20 pixels wide, so they are few, bold shapes. How strong
-the rain is shows in the number of drops as well as in the colour.
+the rain is shows in the number of drops as well as in the colour. Dry clouds are white, rain clouds
+grey and thunderclouds the darkest.
 There are two sets of weather icons, and the user picks one: detailed, with light and shade, and
 simple. In the detailed set, the finest parts (.i-fine) are left out where an icon is small.
 */
@@ -15,11 +16,11 @@ const Icons = (() => {
     const crescent = '<path class="i-moon i-edge" d="M22.6 17.9A6.7 6.7 0 1 1 15 9.4a5.4 5.4 0 0 0 7.6 8.5z"/>';
     const behind = 'translate(-1.4 6.2) scale(.92)';
     const shapes = {
-        'storm-heavy': cloud('heavy') + drops('heavy', 6.4, 20) + bolt,
-        storm: cloud('medium') + bolt,
+        'storm-heavy': cloud('heavy storm') + drops('heavy', 6.4, 20) + bolt,
+        storm: cloud('storm') + bolt,
         'rain-heavy': cloud('heavy') + drops('heavy', 7.4, 12.9, 18.4),
         rain: cloud('medium') + drops('medium', 9.8, 15.6),
-        'rain-light': cloud() + drops('', 12.7),
+        'rain-light': cloud('light') + drops('', 12.7),
         haze: '<path class="i-haze" d="M4 7h11M8 11.5h13M3 16h13M9 20.5h9"/>',
         wind: '<path class="i-wind" d="M3 9h11a2.8 2.8 0 1 0-2.6-3.9M3 13.5h15a2.6 2.6 0 1 1-2.4 3.7M3 18h7a2 2 0 1 1-1.9 2.7"/>',
         cloudy: cloud('', 'translate(0 3.5)'),
@@ -60,11 +61,11 @@ const Icons = (() => {
     };
     const small = 'translate(-1.6 6.6) scale(.9)';
     const detailed = {
-        'storm-heavy': far('heavy', 'translate(8.2 -.6) scale(.7)') + lit('heavy', 'translate(-.4 .4)') + drop('heavy', [5, 19.4], [19.6, 19.4]) + flash,
-        storm: far('medium', 'translate(8.2 -.6) scale(.7)') + lit('medium', 'translate(-.4 .4)') + flash,
+        'storm-heavy': far('heavy storm', 'translate(8.2 -.6) scale(.7)') + lit('heavy storm', 'translate(-.4 .4)') + drop('heavy', [5, 19.4], [19.6, 19.4]) + flash,
+        storm: far('storm', 'translate(8.2 -.6) scale(.7)') + lit('storm', 'translate(-.4 .4)') + flash,
         'rain-heavy': lit('heavy') + drop('heavy', [6.2, 19.4], [12.2, 20.6], [18.2, 19.4]),
         rain: lit('medium') + drop('medium', [8.8, 19.8], [15.6, 19.8]),
-        'rain-light': lit() + drop('', [12.2, 20]),
+        'rain-light': lit('light') + drop('', [12.2, 20]),
         haze: '<path class="i-haze i-wave" d="M4 5.8q2.8-1.8 5.6 0t5.6 0M8.4 10.6q2.8-1.8 5.6 0t5.6 0M3 15.4q2.8-1.8 5.6 0t5.6 0M9.4 20.2q2.4-1.6 4.8 0t4.8 0"/><path class="i-haze i-wave i-fine" d="M19.4 5.8h.8M3.4 10.6h.8M18.6 15.4h.8M4.4 20.2h.8"/>',
         wind: '<path class="i-wind" d="M2.5 9h11.7a3 3 0 1 0-2.8-4.1M2.5 13.6h15.6a2.9 2.9 0 1 1-2.7 4M2.5 18.2h7.3a2.2 2.2 0 1 1-2.1 2.9"/><path class="i-wind i-fine i-thin" d="M3.6 5h3.6M14 21.4h3"/>',
         cloudy: far('', 'translate(7.4 .8) scale(.74)') + lit('', 'translate(-.9 5.6) scale(.95)'),
