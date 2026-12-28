@@ -34,6 +34,15 @@ UI layer added using Kiro CLI, completed on 28 Dec 2025. Reviewed end to end wit
     --moon: #5a68b5;
     --haze: #8a5a2b;
     --wind: #0b7f73;
+    --rain-0: #3d8fdb;
+    --rain-1: #1a63bd;
+    --rain-2: #0d3c86;
+    --rain-3: #6b1a94;
+    --rain-4: #b80f3c;
+    --wind-0: #3fa398;
+    --wind-1: #0b7f73;
+    --wind-2: #07564e;
+    --wind-3: #b3420b;
 }
 
 :root[data-theme="dark"] {
@@ -67,6 +76,15 @@ UI layer added using Kiro CLI, completed on 28 Dec 2025. Reviewed end to end wit
     --moon: #a9b5f0;
     --haze: #c9955f;
     --wind: #45c2b1;
+    --rain-0: #5aa5f0;
+    --rain-1: #7fbcff;
+    --rain-2: #cfe6ff;
+    --rain-3: #e39bff;
+    --rain-4: #ff7f93;
+    --wind-0: #35988b;
+    --wind-1: #45c2b1;
+    --wind-2: #a5f0e4;
+    --wind-3: #ffb166;
 }
 
 * {
@@ -714,6 +732,203 @@ a.mark {
     fill: var(--page);
     stroke: var(--ink);
     stroke-width: 1.8;
+}
+
+/* ---- What was measured: rain and wind on the simple map ---- */
+
+.map-views {
+    display: flex;
+    gap: 4px;
+    margin: 8px 0 12px;
+    padding: 3px;
+    border-radius: 12px;
+    background: var(--land);
+}
+
+.map-views button {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    border-radius: 9px;
+    font-size: 15px;
+}
+
+.map-views .icon {
+    --behind: var(--land);
+    width: 22px;
+    height: 22px;
+}
+
+.map-views [aria-pressed="true"] {
+    background: var(--page);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 22%);
+    font-weight: 600;
+}
+
+.measured #two-hour-summary,
+.measured #map-note,
+.measured .map-buttons,
+.measured #weather-map,
+.measured #building-map {
+    display: none;
+}
+
+.measured #simple-map {
+    display: block;
+}
+
+/* Under the map, since the arrows reach further south than the weather icons do */
+.measured .simple-map {
+    overflow: visible;
+    margin-bottom: 18px;
+}
+
+.measured .dot-map svg {
+    border-radius: 10px;
+}
+
+.measured .map-credit {
+    bottom: -18px;
+}
+
+.measured .map-foot {
+    min-height: 44px;
+}
+
+.level-0 { --step: var(--rain-0); }
+.level-1 { --step: var(--rain-1); }
+.level-2 { --step: var(--rain-2); }
+.level-3 { --step: var(--rain-3); }
+.level-4 { --step: var(--rain-4); }
+.wind.level-0 { --step: var(--wind-0); }
+.wind.level-1 { --step: var(--wind-1); }
+.wind.level-2 { --step: var(--wind-2); }
+.wind.level-3 { --step: var(--wind-3); }
+
+.rain .body,
+.wind .body {
+    fill: var(--step);
+    stroke: var(--page);
+    stroke-width: 1.2;
+    stroke-linejoin: round;
+    paint-order: stroke;
+}
+
+.ring.over { fill: none; }
+.map-key svg, .stations svg { overflow: visible; }
+.rain.hollow .body { fill: var(--page); stroke: var(--step); stroke-width: 3; paint-order: normal; }
+.wind .body { stroke-width: 2.4; }
+.wind .shade { fill: #000000; opacity: 0.22; }
+.rain .glow { fill: var(--step); opacity: 0.28; }
+.rain .glint { fill: none; stroke: var(--page); stroke-width: 1.6; stroke-linecap: round; opacity: 0.85; }
+.calm { fill: none; stroke: var(--wind-0); stroke-width: 2; }
+.dry { fill: var(--muted); opacity: 0.75; }
+.here-dot { stroke: #ffffff; stroke-width: 1.4; }
+
+.speed {
+    fill: var(--ink);
+    stroke: var(--land);
+    stroke-width: 3;
+    stroke-linejoin: round;
+    paint-order: stroke;
+    font-size: 10.5px;
+    font-weight: 600;
+    text-anchor: middle;
+}
+
+.map-key {
+    display: flex;
+    justify-content: space-around;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.map-key span {
+    display: grid;
+    justify-items: center;
+}
+
+.map-key svg,
+.stations li svg {
+    flex: none;
+    width: 26px;
+    height: 26px;
+}
+
+/* What the rain at one gauge means */
+.advice {
+    margin-bottom: 8px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--top);
+}
+
+.advice .group-title {
+    font-size: 20px;
+}
+
+.advice-line {
+    display: flex;
+    gap: 8px;
+    margin: 4px 0;
+}
+
+.advice-line .icon {
+    width: 22px;
+    height: 22px;
+    color: var(--accent);
+}
+
+.guide-row {
+    display: flex;
+    gap: 8px;
+    padding-top: 10px;
+    font-size: 15px;
+}
+
+.guide-row > svg {
+    flex: none;
+    width: 34px;
+    height: 34px;
+}
+
+.guide-row .advice-line { margin: 1px 0; }
+.guide-row .icon { width: 20px; height: 20px; }
+
+.measured-summary {
+    margin: 10px 0;
+}
+
+.stations {
+    margin-bottom: 10px;
+    padding: 10px 0;
+    border: solid var(--line);
+    border-width: 1px 0;
+}
+
+.stations + .stations {
+    margin-top: -10px;
+    border-top: 0;
+}
+
+.stations ul {
+    list-style: none;
+}
+
+.stations li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 34px;
+    font-size: 15px;
+}
+
+.stations li .muted {
+    margin-left: auto;
+    text-align: right;
 }
 
 .weather-map,
