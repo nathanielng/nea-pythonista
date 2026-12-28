@@ -166,6 +166,7 @@ const TwoHour = {
         const onDots = areas.length > 0 ? areas : NearMe.areas().map(a => ({ ...a, text: '' }));
         const marked = this.selected || NearMe.place()?.name;
         put('dot-map', [DotMap.draw(onDots, marked)]);
+        Compass.paint();
         const shown = onDots.find(a => a.name === marked);
         $('map-caption').textContent = Maps.message
             || (shown ? [shown.name, shown.text && sentence(shown.text)].filter(Boolean).join(': ')
@@ -286,6 +287,16 @@ const DotMap = {
         });
     },
 
+    // Which way the user faces, from their own location or from the area they picked
+    facing(at) {
+        const place = NearMe.place();
+        const from = place && (place.gps ? { x: Island.x(place.lon), y: Island.y(place.lat), size: 10 } : at.find(a => a.name === place.name));
+        if (!from) return [];
+        const group = Compass.svg('g', { transform: `translate(${from.x} ${from.y})` }, Compass.fan(from.size / 2 + 4, from.size / 2 + 36));
+        if (place.gps) group.append(Compass.svg('circle', { r: 5, class: 'me' }));
+        return [group];
+    },
+
     // Areas without a forecast are plain dots
     draw(areas, marked) {
         const svg = (tag, attributes, text) => {
@@ -315,6 +326,7 @@ const DotMap = {
             icon.innerHTML = Icons.shape(weatherKind(a.text).icon);
             map.append(icon);
         });
+        if (Compass.on) map.append(...this.facing(at));
         return map;
     }
 };
@@ -388,6 +400,7 @@ const StreetMap = {
     map: null,
     markers: {},
     me: null,
+    fan: null,
     drawnFor: '',
 
     // Whether there is a map now
@@ -419,6 +432,7 @@ const StreetMap = {
         this.map = null;
         this.markers = {};
         this.me = null;
+        this.fan = null;
         this.drawnFor = '';
     },
 
@@ -429,7 +443,7 @@ const StreetMap = {
         // Drawing the same markers again would close a popup that is open
         const place = NearMe.place();
         const whole = this.map.getZoom() <= this.WHOLE;
-        const state = JSON.stringify([areas, place, whole, Icons.sets.detailed]);
+        const state = JSON.stringify([areas, place, whole, Icons.sets.detailed, Compass.on]);
         if (state === this.drawnFor) return;
         this.drawnFor = state;
         const opened = Object.keys(this.markers).find(name => this.markers[name].isPopupOpen());
@@ -447,6 +461,14 @@ const StreetMap = {
         if (place && !this.markers[place.gps ? '' : place.name]) {
             this.me = L.circleMarker([place.lat, place.lon], { className: 'me', radius: 7, weight: 3, color: '#ffffff', fillOpacity: 1 })
                 .bindPopup(place.gps ? 'You are here' : place.name).addTo(this.map);
+        }
+        this.fan?.remove();
+        this.fan = null;
+        if (place && Compass.on) {
+            // From the area's icon, which can be a little away from the area's own place
+            const from = !place.gps && this.markers[place.name]?.getLatLng();
+            const icon = L.divIcon({ className: '', html: Compass.fanMarker(), iconSize: [120, 120] });
+            this.fan = L.marker(from || [place.lat, place.lon], { icon, interactive: false, keyboard: false, zIndexOffset: 2000 }).addTo(this.map);
         }
         this.markers[opened]?.openPopup();
     },
@@ -634,6 +656,7 @@ document.addEventListener('DOMContentLoaded', () => {
         Icons.sets.toggle();
         renderPage();
     });
+    Compass.start();
     Maps.start();
     Feeds.onChange = name => {
         // The first list of areas can bring back the saved area, which needs readings

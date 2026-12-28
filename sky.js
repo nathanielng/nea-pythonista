@@ -124,7 +124,7 @@ const Sky = (() => {
     };
 })();
 
-// The line on the weather page, which opens sun-moon.html
+// The line and the button on the weather page, which open sun-moon.html
 const SunLine = {
     render() {
         const place = NearMe.place();
@@ -135,5 +135,7 @@ const SunLine = {
         link.setAttribute('aria-label', `${text}. More about the sun and moon`);
         link.href = `sun-moon.html${place?.gps && place.name ? `#${encodeURIComponent(place.name)}` : ''}`;
         put('sun-line', [link]);
+        $('sky-link').href = link.href;
+        put('sky-link', [Icons.draw('sky')]);
     }
 };
