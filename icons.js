@@ -35,6 +35,8 @@ const Icons = (() => {
         locate: '<circle class="i-line" cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2.4" fill="currentColor"/><path class="i-line" d="M12 2.5V6M12 18v3.5M2.5 12H6M18 12h3.5"/>',
         compass: '<circle class="i-line" cx="12" cy="12" r="9.6"/><path class="i-line i-thin" d="M12 2.6v1.6M12 19.8v1.6M2.6 12h1.6M19.8 12h1.6"/><path class="i-north" d="M16.8 7.2 13.9 13.9 10.1 10.1z"/><path fill="currentColor" d="M7.2 16.8 10.1 10.1l3.8 3.8z"/>',
         sky: '<circle class="i-sun" cx="9" cy="9" r="4"/><path class="i-ray" d="M9 1.4v1.4M1.4 9h1.4M3.6 3.6l1 1M14.4 3.6l-1 1M3.6 14.4l1-1"/>' + crescent,
+        umbrella: '<path class="i-line" d="M2.800 12.600a9.200 9.200 0 0 1 18.400 0c-1.500-1.500-3.200-1.500-4.600 0-1.400-1.500-3.200-1.500-4.600 0-1.400-1.500-3.200-1.500-4.600 0-1.400-1.500-3.100-1.500-4.600 0zM12 12.600v6.600a2.200 2.200 0 0 1-4.400 0M12 3.400V2"/>',
+        car: '<path class="i-line" d="M3 16.500v-3.600l2-1.100 1.800-4.300A2 2 0 0 1 8.600 6.300h6.800a2 2 0 0 1 1.800 1.200l1.800 4.300 2 1.100v3.600zM5 11.800h14"/><circle fill="currentColor" cx="7.200" cy="17" r="2.100"/><circle fill="currentColor" cx="16.800" cy="17" r="2.100"/>',
         refresh: '<path class="i-line" d="M19.5 12a7.5 7.5 0 1 1-2.3-5.4M19.8 3.4v4h-4"/>',
         dark: '<path class="i-line" d="M19.5 14.6A8 8 0 1 1 10 4.5a6.4 6.4 0 0 0 9.5 10.1z"/>',
         light: '<circle class="i-line" cx="12" cy="12" r="4.2"/><path class="i-line" d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>'

@@ -145,6 +145,10 @@ const TwoHour = {
     askedAgain: false,     // whether they pressed Check now for the forecast that is over
 
     render() {
+        if (Measured.on()) {
+            Measured.render();
+            return;
+        }
         showStatus('two-hour', 'twoHour');
         const { data } = Feeds.all.twoHour;
         const ended = Feeds.hasEnded('twoHour');
@@ -242,8 +246,8 @@ const TwoHour = {
                 const box = dot.getBoundingClientRect();
                 return { name: dot.dataset.area, away: Math.hypot(box.x + box.width / 2 - event.clientX, box.y + box.height / 2 - event.clientY) };
             });
-            const dot = dots.reduce((a, b) => (b.away < a.away ? b : a));
-            if (dot.away < 30) this.select(dot.name);
+            const dot = dots.reduce((a, b) => (a && a.away <= b.away ? a : b), null);
+            if (dot?.away < 30) (Measured.on() ? Measured : this).select(dot.name);
         });
     }
 };
@@ -255,10 +259,10 @@ const DotMap = {
     // Some areas in the middle are closer together than an icon is wide. Those are moved apart a
     // little, each as far as the other, so that every icon can be read. In between, each is drawn
     // back towards its own place, so none goes further than it has to.
-    spread(areas) {
+    spread(areas, sizeOf = a => (a.text ? mapIconSize(a.text) : 8)) {
         const at = areas.map(a => {
             const home = { x: Island.x(a.lon), y: Island.y(a.lat) };
-            return { ...a, ...home, home, size: a.text ? mapIconSize(a.text) : 8 };
+            return { ...a, ...home, home, size: sizeOf(a) };
         });
         for (let round = 0; round < 160; round++) {
             if (round < 100) {
@@ -297,22 +301,22 @@ const DotMap = {
         return [group];
     },
 
+    // The island and the names around it
+    base(label) {
+        const { svg } = Compass;
+        const island = svg('g', { transform: 'scale(.1)', 'fill-rule': 'evenodd' },
+            ['land', 'lakes', 'borders', 'roads'].map(part => svg('path', { class: part, d: Island[part] })));
+        const names = Island.names.map(([name, x, y, anchor]) => svg('text', { x, y, 'text-anchor': anchor, class: 'sea-name' }, name));
+        return svg('svg', { viewBox: `0 0 ${Island.WIDTH} ${Island.HEIGHT}`, role: 'img', 'aria-label': label }, [island, ...names]);
+    },
+
     // Areas without a forecast are plain dots
     draw(areas, marked) {
-        const svg = (tag, attributes, text) => {
-            const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
-            Object.entries(attributes).forEach(([key, value]) => node.setAttribute(key, value));
-            if (text) node.textContent = text;
-            return node;
-        };
+        const { svg } = Compass;
         const at = this.spread(areas);
-        const map = svg('svg', { viewBox: `0 0 ${Island.WIDTH} ${Island.HEIGHT}`, role: 'img', 'aria-label': areas.some(a => a.text)
+        const map = this.base(areas.some(a => a.text)
             ? `Map of ${areas.length} forecast areas with weather icons. The list below says the same.`
-            : `Map of ${areas.length} forecast areas, with no forecast to show.` });
-        const island = svg('g', { transform: 'scale(.1)', 'fill-rule': 'evenodd' });
-        ['land', 'lakes', 'borders', 'roads'].forEach(part => island.append(svg('path', { class: part, d: Island[part] })));
-        map.append(island);
-        Island.names.forEach(([name, x, y, anchor]) => map.append(svg('text', { x, y, 'text-anchor': anchor, class: 'sea-name' }, name)));
+            : `Map of ${areas.length} forecast areas, with no forecast to show.`);
         // The line under the map names the marked area: a label here would cover the icons around it
         const mark = at.find(a => a.name === marked);
         if (mark) map.append(svg('circle', { cx: mark.x, cy: mark.y, r: mark.size / 2 + 2.5, class: 'ring' }));
@@ -627,6 +631,7 @@ function renderPage() {
     $('toggle-icons').textContent = Icons.sets.detailed ? 'Simple icons' : 'Detailed icons';
     NearMe.render();
     SunLine.render();
+    Measured.buttons();
     TwoHour.render();
     Today.render();
     FourDay.render();
@@ -658,6 +663,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     Compass.start();
     Maps.start();
+    Measured.start();
     Feeds.onChange = name => {
         // The first list of areas can bring back the saved area, which needs readings
         const hadPlace = Boolean(NearMe.place());

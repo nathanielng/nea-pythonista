@@ -128,7 +128,8 @@ const NearMe = (() => {
 
     // Why a reading can't be shown, or null if it can, isn't wanted now or is still loading
     function missing(name) {
-        if (!place || (name === 'uv' && isUvNight())) return null;
+        if (Measured.wants(name)) return Missing.reason(name);
+        if (!place || FEEDS[name].skip?.() || (name === 'uv' && isUvNight())) return null;
         return Missing.reason(name, name === 'uv' ? isNumber(Feeds.all.uv.data?.value) : readingOf(name));
     }
 
@@ -267,5 +268,5 @@ const NearMe = (() => {
         if (Store.read('nearMe.place')?.gps) locate();
     }
 
-    return { start, render, useAreas, region, missing, areas: () => areas, place: () => place, AREAS };
+    return { start, render, useAreas, nearest, region, missing, areas: () => areas, place: () => place, AREAS };
 })();

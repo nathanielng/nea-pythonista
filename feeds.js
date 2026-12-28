@@ -188,7 +188,7 @@ function parseFourDay(data) {
     return { updated: record.updatedTimestamp, end: new Date(days.at(-1).date).getTime() + 24 * HOUR, days };
 }
 
-// Air temperature. Stations without a value are left out, so the nearest
+// Air temperature and wind. Stations without a value are left out, so the nearest
 // station that does have one is used instead.
 function parseStations(data) {
     const reading = latest(data.readings, r => r.timestamp);
@@ -196,6 +196,7 @@ function parseStations(data) {
     return {
         time: reading?.timestamp,
         places: data.stations.filter(s => isNumber(values.get(s.id))).map(s => ({
+            id: s.id,
             name: s.name === s.id ? `Station ${s.id}` : s.name,
             lat: s.location.latitude,
             lon: s.location.longitude,
@@ -209,6 +210,8 @@ function parseStations(data) {
 // the ones since then, and minutes says how long that is.
 const RAIN_STEP = 5;
 const RAIN_MINUTES = 30;
+// How hard it is raining now, which the rain map shows, is taken from the last 15 minutes
+const RAIN_NOW = 15;
 
 function parseRain(data) {
     const readings = data.readings.map(r => ({
@@ -217,26 +220,33 @@ function parseRain(data) {
     }));
     const byTime = new Map(readings.map(r => [r.time, r.values]));
     const last = latest(data.readings, r => r.timestamp)?.timestamp;
-    return {
-        time: last,
-        places: data.stations.map(s => {
-            let value = 0;
-            let minutes = 0;
-            while (minutes < RAIN_MINUTES) {
-                const amount = byTime.get(Date.parse(last) - minutes * MINUTE)?.get(s.id);
-                if (!isNumber(amount)) break;
-                value += amount;
-                minutes += RAIN_STEP;
-            }
-            return {
-                name: s.name === s.id ? `Station ${s.id}` : s.name,
-                lat: s.location.latitude,
-                lon: s.location.longitude,
-                value: Math.round(value * 10) / 10,
-                minutes
-            };
-        }).filter(p => p.minutes > 0)
-    };
+    const totals = until => data.stations.map(s => {
+        let value = 0;
+        let minutes = 0;
+        let recent = 0;
+        while (minutes < RAIN_MINUTES) {
+            const amount = byTime.get(until - minutes * MINUTE)?.get(s.id);
+            if (!isNumber(amount)) break;
+            value += amount;
+            if (minutes < RAIN_NOW) recent += amount;
+            minutes += RAIN_STEP;
+        }
+        return {
+            id: s.id,
+            name: s.name === s.id ? `Station ${s.id}` : s.name,
+            lat: s.location.latitude,
+            lon: s.location.longitude,
+            value: Math.round(value * 10) / 10,
+            minutes,
+            recent: Math.round(recent * 10) / 10,
+            until
+        };
+    }).filter(p => p.minutes > 0);
+    const places = totals(Date.parse(last));
+    const sent = new Set(places.map(p => p.id));
+    // late: gauges whose latest reading isn't in yet, up to the one before. Only the rain map has them.
+    const late = totals(Date.parse(last) - RAIN_STEP * MINUTE).filter(p => !sent.has(p.id));
+    return { time: last, places, late };
 }
 
 // Asking for a day brings its latest two hours of readings in one reply. Just after midnight the
@@ -282,7 +292,7 @@ const isUvNight = () => Time.hour(Date.now()) < 7 || Time.hour(Date.now()) >= 19
 // wait:  how long to wait before asking again when NEA has no current forecast, instead of a minute.
 // old:   for readings, the age at which one is marked as old. Rain and temperature normally
 //        arrive 10 to 15 minutes late; PM2.5, PSI and UV are hourly and can be most of an hour late.
-// near:  only needed once there is a place to show it for.
+// near:  only needed once there is a place to show it for, or while the map of it is shown (measured.js).
 const FEEDS = {
     twoHour: { label: '2-hour forecast', path: 'two-hr-forecast', parse: parseTwoHour, keep: 30 * MINUTE, wait: 10 * MINUTE },
     temperature: { label: 'temperature reading', path: 'air-temperature', parse: parseStations, keep: 2 * MINUTE, old: 30 * MINUTE, near: true },
@@ -291,7 +301,9 @@ const FEEDS = {
     pm25: { label: 'PM2.5 reading', path: 'pm25', parse: data => parseRegions(data, 'pm25_one_hourly'), keep: 10 * MINUTE, old: 2 * HOUR, near: true },
     psi: { label: 'PSI reading', path: 'psi', parse: data => parseRegions(data, 'psi_twenty_four_hourly'), keep: 10 * MINUTE, old: 3 * HOUR, near: true },
     uv: { label: 'UV reading', path: 'uv', parse: parseUv, keep: 10 * MINUTE, old: 3 * HOUR, near: true, skip: isUvNight },
-    fourDay: { label: '4-day outlook', path: 'four-day-outlook', parse: parseFourDay, keep: 15 * MINUTE, every: 12 * HOUR }
+    fourDay: { label: '4-day outlook', path: 'four-day-outlook', parse: parseFourDay, keep: 15 * MINUTE, every: 12 * HOUR },
+    windSpeed: { label: 'wind speed', path: 'wind-speed', parse: parseStations, keep: 5 * MINUTE, old: 30 * MINUTE, near: true, skip: () => !Measured.wants('windSpeed') },
+    windDirection: { label: 'wind direction', path: 'wind-direction', parse: parseStations, keep: 5 * MINUTE, old: 30 * MINUTE, near: true, skip: () => !Measured.wants('windDirection') }
 };
 
 const dataGov = new DataGov();
@@ -345,7 +357,7 @@ const Feeds = {
     // Asks for everything that is needed and due. With force, a saved reply doesn't count.
     async load({ hasPlace, force = false }) {
         const due = Object.keys(FEEDS).filter(name =>
-            !this.all[name].loading && (hasPlace || !FEEDS[name].near) && !FEEDS[name].skip?.()
+            !this.all[name].loading && (hasPlace || !FEEDS[name].near || Measured.wants(name)) && !FEEDS[name].skip?.()
             && !(force ? this.justAsked(name) : this.isFresh(name)));
         const replies = await Promise.all(due.map(name => this.fetch(name)));
         if (due.length === 0) return;
