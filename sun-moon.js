@@ -57,6 +57,7 @@ const leaning = (now, here) =>
 
 const Dial = {
     HORIZON: 130,
+    LETTERS: 142,
     BELOW: 164,      // where something below the horizon is drawn, outside the letters
 
     point(azimuth, altitude) {
@@ -77,7 +78,7 @@ const Dial = {
     },
 
     // Where each name goes next to its symbol: towards the middle if there is room, and never over
-    // the edge of the picture or over the other symbol and its name
+    // the edge of the picture or over the letters, the other symbol or its name
     names(at) {
         const HALF = { sun: 14, moon: 19 }; // half the width of each name
         const places = body => {
@@ -85,17 +86,23 @@ const Dial = {
             const below = { x: 0, y: 28 };
             const side = 20 + HALF[body];
             const beside = [{ x: side, y: 5 }, { x: -side, y: 5 }];
-            return [...(at[body].y > 0 ? [above, below] : [below, above]), ...(at[body].x > 0 ? beside.reverse() : beside)];
+            const corners = beside.flatMap(({ x }) => [{ x: x * 0.85, y: -11 }, { x: x * 0.85, y: 21 }]);
+            return [...(at[body].y > 0 ? [above, below] : [below, above]), ...(at[body].x > 0 ? beside.reverse() : beside), ...corners];
         };
         const box = (body, { x, y }) => ({ left: at[body].x + x - HALF[body], right: at[body].x + x + HALF[body], top: at[body].y + y - 12, bottom: at[body].y + y + 4 });
         const disc = body => ({ left: at[body].x - 15, right: at[body].x + 15, top: at[body].y - 15, bottom: at[body].y + 15 });
         const touch = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        const letters = [0, 90, 180, 270].map(angle => this.point(angle, -1)).map(({ x, y }) => [x, y].map(at => at * this.LETTERS / this.BELOW))
+            .map(([x, y]) => ({ left: x - 8, right: x + 8, top: y - 8, bottom: y + 8 }));
+        const clear = a => !letters.some(letter => touch(a, letter));
         const inside = a => a.left > -184 && a.right < 184 && a.top > -184 && a.bottom < 184;
+        const fits = (sun, moon) => {
+            const [a, b] = [box('sun', sun), box('moon', moon)];
+            return inside(a) && inside(b) && !touch(a, b) && !touch(a, disc('moon')) && !touch(b, disc('sun')) && clear(a) && clear(b);
+        };
         for (const sun of places('sun')) {
-            for (const moon of places('moon')) {
-                const [a, b] = [box('sun', sun), box('moon', moon)];
-                if (inside(a) && inside(b) && !touch(a, b) && !touch(a, disc('moon')) && !touch(b, disc('sun'))) return { sun, moon };
-            }
+            const moon = places('moon').find(place => fits(sun, place));
+            if (moon) return { sun, moon };
         }
         return { sun: places('sun')[0], moon: places('moon')[1] };
     },
@@ -118,7 +125,7 @@ const Dial = {
             svg('path', { d: 'M-4 0H4M0 -4V4', class: 'ring-line' }),
             ...['N', 'E', 'S', 'W'].map((letter, i) => {
                 const { x, y } = this.point(i * 90, -1);
-                return svg('text', { x: x * 142 / this.BELOW, y: y * 142 / this.BELOW + 5, class: 'letter' }, letter);
+                return svg('text', { x: x * this.LETTERS / this.BELOW, y: y * this.LETTERS / this.BELOW + 5, class: 'letter' }, letter);
             }),
             this.path('sun', now, here),
             this.path('moon', now, here),
@@ -130,11 +137,12 @@ const Dial = {
 
 // ---- In words ----
 
-function whereabouts(body, now, here) {
-    const { azimuth, altitude } = Sky.at(body, now, here);
+// time is the one shown, and now is the real one, which "tomorrow" is counted from
+function whereabouts(body, time, now, here) {
+    const { azimuth, altitude } = Sky.at(body, time, here);
     const towards = Sky.direction(azimuth);
     if (altitude < 0) {
-        const rise = Sky.next(body, 'rise', now, here);
+        const rise = Sky.next(body, 'rise', time, here);
         return {
             title: 'Below the horizon',
             exact: `${Math.round(-altitude)}° below, direction ${Sky.degrees(azimuth)}`,
@@ -145,17 +153,17 @@ function whereabouts(body, now, here) {
         title: altitude >= 89 ? 'Straight overhead' : altitude >= 80 ? `Almost overhead, slightly ${towards}`
             : `${altitude < 15 ? 'Low in' : altitude < 55 ? 'In' : 'High in'} the ${towards}`,
         exact: `${Math.round(altitude)}° up, direction ${Sky.degrees(azimuth)}`,
-        next: `Sets ${Sky.when(Sky.next(body, 'set', now, here), now)}`
+        next: `Sets ${Sky.when(Sky.next(body, 'set', time, here), now)}`
     };
 }
 
-function renderNow(now, here) {
-    const words = { sun: whereabouts('sun', now, here), moon: whereabouts('moon', now, here) };
+function renderSky(time, now, here) {
+    const words = { sun: whereabouts('sun', time, now, here), moon: whereabouts('moon', time, now, here) };
     const summary = Object.entries(words).map(([body, { title, exact }]) => `${NAMES[body]}: ${title}, ${exact}.`).join(' ');
-    $('now-when').textContent = `${here.name ? `${here.near ? 'Near ' : ''}${here.name}, ` : ''}${Sky.clock(now)}`;
-    put('dial', [Dial.draw(now, here, summary)]);
+    $('now-place').textContent = here.name ? `${here.near ? 'Near ' : ''}${here.name}` : '';
+    put('dial', [Dial.draw(time, here, summary)]);
     put('now-bodies', Object.entries(words).map(([body, { title, exact, next }]) => make('div', 'where', [
-        body === 'sun' ? Icons.draw('fair') : moonIcon(now, leaning(now, here)),
+        body === 'sun' ? Icons.draw('fair') : moonIcon(time, leaning(time, here)),
         make('div', '', [
             make('h2', 'muted', NAMES[body]),
             make('div', 'group-title', title),
@@ -165,20 +173,65 @@ function renderNow(now, here) {
     ])));
 }
 
-// ---- Today ----
+// ---- The slider, which moves the time shown up to a day back or ahead ----
 
-function renderToday(now, here) {
-    const bodies = Object.keys(NAMES);
-    const times = bodies.map(body => Sky.times(body, now, here));
-    const cell = (body, event, time) => {
-        if (!time) {
-            // Only the moon misses a day
-            const next = Sky.next(body, event, now, here);
-            return make('td', '', [make('strong', 'muted', 'None today'), make('span', 'small', `Next ${Sky.when(next, now)}`)]);
+const Slider = {
+    IDLE: 10 * MINUTE,   // left alone for this long, the page goes back to the present
+    from: 0,             // the time in the middle of the slider
+    touched: 0,
+
+    // The time to show. It stays as chosen while the clock goes on, and is a round one, like 3:10 am.
+    time(now) {
+        const moved = Number($('time').value);
+        if (moved === 0 || now - this.touched > this.IDLE) {
+            $('time').value = 0;
+            this.from = now;
+            return now;
         }
-        const { azimuth, altitude } = Sky.at(body, time, here);
+        return Math.round((this.from + moved * MINUTE) / (10 * MINUTE)) * 10 * MINUTE;
+    },
+
+    render(time, now) {
+        const live = time === now;
+        const text = live ? `Now, ${Sky.clock(now)}` : Sky.when(time, now);
+        $('chosen-time').textContent = text;
+        $('time').setAttribute('aria-valuetext', text);
+        $('to-now').classList.toggle('unused', live);
+    },
+
+    start() {
+        let waiting = false;
+        $('time').addEventListener('input', () => {
+            this.touched = Date.now();
+            if (waiting) return;
+            waiting = true;
+            requestAnimationFrame(() => {
+                waiting = false;
+                renderTime(Date.now(), Sky.place());
+            });
+        });
+        $('to-now').addEventListener('click', () => {
+            $('time').value = 0;
+            renderTime(Date.now(), Sky.place());
+            $('time').focus({ preventScroll: true });
+        });
+    }
+};
+
+// ---- The day's times ----
+
+function renderDay(time, now, here) {
+    const bodies = Object.keys(NAMES);
+    const times = bodies.map(body => Sky.times(body, time, here));
+    const cell = (body, event, at) => {
+        if (!at) {
+            // Only the moon misses a day
+            const next = Sky.next(body, event, time, here);
+            return make('td', '', [make('strong', 'muted', 'None this day'), make('span', 'small', `Next ${Sky.when(next, now)}`)]);
+        }
+        const { azimuth, altitude } = Sky.at(body, at, here);
         return make('td', '', [
-            make('strong', '', Sky.clock(time)),
+            make('strong', '', Sky.clock(at)),
             make('span', 'small', event === 'highest'
                 ? `${Math.round(altitude)}° up, to the ${azimuth > 90 && azimuth < 270 ? 'south' : 'north'}`
                 : `${Sky.direction(azimuth)}, ${Sky.degrees(azimuth)}`)
@@ -189,7 +242,9 @@ function renderToday(now, here) {
         node.scope = scope;
         return node;
     };
-    $('today-when').textContent = Time.format(now, { weekday: 'long', day: 'numeric', month: 'short' });
+    const days = Math.round((Sky.dayStart(time) - Sky.dayStart(now)) / Sky.DAY);
+    $('today-title').textContent = { '-1': 'Yesterday', 0: 'Today', 1: 'Tomorrow' }[days];
+    $('today-when').textContent = Time.format(time, { weekday: 'long', day: 'numeric', month: 'short' });
     put('today-body', [make('table', 'times', [
         make('thead', '', make('tr', '', [make('td'), ...bodies.map(body => header(NAMES[body], 'col'))])),
         make('tbody', '', Object.entries({ rise: 'Rises', highest: 'Highest', set: 'Sets' }).map(([event, label]) =>
@@ -226,15 +281,144 @@ function renderPhase(now, here) {
     ]);
 }
 
+// ---- The month, with the moon on each day ----
+
+const Calendar = {
+    WEEKDAYS: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+    day: null,       // the start of the day picked, or null for today
+    month: null,     // the start of the first day of the month shown, or null for the one with that day
+
+    // The Singapore day at a time, and the start of a month there
+    parts(time) {
+        const there = new Date(+time + 8 * HOUR);
+        return { year: there.getUTCFullYear(), month: there.getUTCMonth(), date: there.getUTCDate(), weekday: there.getUTCDay() };
+    },
+    firstOf: (year, month) => Date.UTC(year, month, 1) - 8 * HOUR,
+
+    picked: () => Calendar.day ?? Sky.dayStart(Date.now()),
+
+    shown() {
+        const { year, month } = this.parts(this.month ?? this.picked());
+        return { year, month };
+    },
+
+    // The moon at midday, or at the moment of a main phase on the day it has one
+    moon(day) {
+        const midday = day + Sky.DAY / 2;
+        const { name, main, time } = Sky.phase(midday);
+        const { fraction, waxing } = Sky.moon(main ? time : midday);
+        return { name, main, time, lit: `${Math.round(fraction * 100)}% lit`, picture: () => moonIcon(main ? time : midday, waxing ? -90 : 90) };
+    },
+
+    cell(day, today) {
+        const moon = this.moon(day);
+        const button = make('button', '', [
+            make('span', 'date', String(this.parts(day).date)),
+            moon.picture(),
+            make('span', 'small', moon.main ? moon.name.split(' ')[0] : '')
+        ]);
+        button.dataset.day = day;
+        button.setAttribute('aria-label', `${Time.format(day, { day: 'numeric', month: 'long' })}, ${moon.name}, ${moon.lit}`);
+        button.setAttribute('aria-pressed', day === this.picked());
+        if (day === today) button.setAttribute('aria-current', 'date');
+        // The Tab key stops once in the month, and the arrow keys go from day to day
+        button.tabIndex = day === this.picked() || (this.month !== null && this.parts(day).date === 1) ? 0 : -1;
+        return make('td', '', button);
+    },
+
+    render(now, here) {
+        const { year, month } = this.shown();
+        const first = this.firstOf(year, month);
+        const days = Math.round((this.firstOf(year, month + 1) - first) / Sky.DAY);
+        const blanks = this.parts(first).weekday;
+        const cells = [...Array(blanks).fill(null), ...Array.from({ length: days }, (_, i) => first + i * Sky.DAY)];
+        const today = Sky.dayStart(now);
+        const rows = [];
+        for (let i = 0; i < cells.length; i += 7) {
+            rows.push(make('tr', '', cells.slice(i, i + 7).map(day => (day === null ? make('td') : this.cell(day, today)))));
+        }
+        const table = make('table', 'month', [
+            make('thead', '', make('tr', '', this.WEEKDAYS.map(name => {
+                const node = make('th', '', name.slice(0, 3));
+                node.scope = 'col';
+                node.abbr = name;
+                return node;
+            }))),
+            make('tbody', '', rows)
+        ]);
+        table.setAttribute('aria-labelledby', 'month-name');
+        $('month-name').textContent = Time.format(first, { month: 'long', year: 'numeric' });
+        $('this-month').classList.toggle('unused', this.day === null && this.month === null);
+        put('month', [table]);
+        this.renderPicked(here);
+    },
+
+    // The day picked, in words
+    renderPicked(here) {
+        const day = this.picked();
+        const { name, main, time, lit } = this.moon(day);
+        const { rise, set } = Sky.times('moon', day, here);
+        const events = [rise && { time: rise, text: `rises ${Sky.clock(rise)}` }, set && { time: set, text: `sets ${Sky.clock(set)}` }]
+            .filter(Boolean).sort((a, b) => a.time - b.time).map(({ text }) => text);
+        const missing = !rise ? '. No moonrise this day' : !set ? '. No moonset this day' : '';
+        const words = events.join(', ') + missing;
+        put('picked-day', [
+            make('div', 'group-title', Time.format(day, { weekday: 'long', day: 'numeric', month: 'long' })),
+            make('div', '', `${name}${main ? ` at ${Sky.clock(time)}` : ''}, ${lit}`),
+            make('div', 'muted', words.charAt(0).toUpperCase() + words.slice(1))
+        ]);
+    },
+
+    pick(day) {
+        this.day = day === Sky.dayStart(Date.now()) ? null : day;
+        this.month = null;
+        this.render(Date.now(), Sky.place());
+        $('month').querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+    },
+
+    turn(months) {
+        const { year, month } = this.shown();
+        const next = this.firstOf(year, month + months);
+        const own = this.parts(this.picked());
+        this.month = next === this.firstOf(own.year, own.month) ? null : next;
+        this.render(Date.now(), Sky.place());
+    },
+
+    start() {
+        $('month').addEventListener('click', event => {
+            const button = event.target.closest('button');
+            if (button) this.pick(Number(button.dataset.day));
+        });
+        $('month').addEventListener('keydown', event => {
+            const days = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
+            const from = event.target.closest('button');
+            if (!days || !from) return;
+            event.preventDefault();
+            this.pick(Number(from.dataset.day) + days * Sky.DAY);
+        });
+        $('month-back').addEventListener('click', () => this.turn(-1));
+        $('month-ahead').addEventListener('click', () => this.turn(1));
+        $('this-month').addEventListener('click', () => this.pick(Sky.dayStart(Date.now())));
+    }
+};
+
 // ---- The page as a whole ----
+
+// What the slider moves
+function renderTime(now, here) {
+    const time = Slider.time(now);
+    Slider.render(time, now);
+    renderSky(time, now, here);
+    renderDay(time, now, here);
+}
 
 function render() {
     if (document.hidden) return;
     const now = Date.now();
     const here = Sky.place();
-    renderNow(now, here);
-    renderToday(now, here);
+    renderTime(now, here);
     renderPhase(now, here);
+    Calendar.render(now, here);
     $('about-place').textContent = `For ${here.name || 'the middle of Singapore'}. Times differ by less than 2 minutes across the island.`;
 }
 
@@ -262,6 +446,8 @@ const Theme = {
 
 document.addEventListener('DOMContentLoaded', () => {
     Theme.start();
+    Slider.start();
+    Calendar.start();
     render();
     setInterval(render, MINUTE / 2);
     document.addEventListener('visibilitychange', render);

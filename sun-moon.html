@@ -21,9 +21,17 @@
             </div>
             <div class="heading">
                 <h1 id="title">Sun and moon</h1>
-                <span id="now-when" class="when"></span>
+                <span id="now-place" class="when"></span>
             </div>
             <div id="dial"></div>
+            <div class="slider">
+                <div class="chosen">
+                    <output id="chosen-time" for="time"></output>
+                    <button id="to-now" class="text-button">Back to now</button>
+                </div>
+                <input id="time" type="range" min="-1440" max="1440" step="10" value="0" aria-label="Move the time">
+                <div class="ends small" aria-hidden="true"><span>1 day back</span><span>Now</span><span>1 day ahead</span></div>
+            </div>
             <div id="now-bodies"></div>
         </section>
 
@@ -42,6 +50,20 @@
             <div id="phase-body"></div>
         </section>
 
+        <section id="calendar" aria-labelledby="calendar-title">
+            <div class="heading">
+                <h2 id="calendar-title">Moon calendar</h2>
+            </div>
+            <div class="month-bar">
+                <button id="month-back" class="round" aria-label="Month before"></button>
+                <span id="month-name" class="group-title" role="status"></span>
+                <button id="month-ahead" class="round" aria-label="Month after"></button>
+                <button id="this-month" class="text-button">Back to today</button>
+            </div>
+            <div id="month"></div>
+            <div id="picked-day" role="status"></div>
+        </section>
+
         <section id="reading" class="help" aria-label="About this page">
             <details>
                 <summary>How to read the dial</summary>
@@ -50,6 +72,7 @@
                     <li>The outer circle is the horizon and the middle is straight overhead. The rings in between are 30° and 60° up.</li>
                     <li>The solid line is the sun’s path and the dashed line is the moon’s, from rising to setting.</li>
                     <li>A faint sun or moon outside the circle is below the horizon, in that direction.</li>
+                    <li>Drag the slider to see the sun and moon at another time, up to a day back or ahead.</li>
                     <li>A direction in degrees goes clockwise from north: 90° is east, 180° is south and 270° is west.</li>
                     <li>A fist held out at arm’s length covers about 10° of sky.</li>
                 </ul>

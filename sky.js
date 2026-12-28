@@ -37,11 +37,12 @@ const Sky = (() => {
         return text.toLowerCase();
     }
 
-    // "7:05 am", "7:05 am tomorrow" or "7:05 am, 29 Dec"
+    // "7:05 am", "7:05 am tomorrow", "7:05 am yesterday" or "7:05 am, 29 Dec"
     function when(time, now) {
         const days = Math.round((dayStart(+time) - dayStart(now)) / DAY);
         if (days === 0) return clock(time);
-        return days === 1 ? `${clock(time)} tomorrow` : `${clock(time)}, ${Time.format(time, { day: 'numeric', month: 'short' })}`;
+        if (Math.abs(days) === 1) return `${clock(time)} ${days > 0 ? 'tomorrow' : 'yesterday'}`;
+        return `${clock(time)}, ${Time.format(time, { day: 'numeric', month: 'short' })}`;
     }
 
     // ---- The sun and moon ----
@@ -105,7 +106,7 @@ const Sky = (() => {
     // The four main phases last a moment, so each names only the day it falls on
     function phase(now) {
         const main = nextPhase(dayStart(now));
-        if (main.time < dayStart(now) + DAY) return { name: main.name, main: true };
+        if (main.time < dayStart(now) + DAY) return { name: main.name, main: true, time: main.time };
         const name = ['Waxing crescent', 'Waxing gibbous', 'Waning gibbous', 'Waning crescent'][quarterOf(now)];
         return { name, main: false };
     }
