@@ -1074,7 +1074,7 @@ summary.line::after {
 }
 
 /* A forecast that is over never looks like a current one */
-#two-hour.ended .icon,
+#two-hour.ended #two-hour-body .icon,
 #today.ended .icon,
 #four-day.ended .icon,
 .ended .spot {
